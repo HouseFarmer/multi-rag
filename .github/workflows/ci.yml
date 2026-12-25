@@ -50,6 +50,12 @@ jobs:
       - name: 安装依赖
         working-directory: frontend
         run: npm ci
+      - name: ESLint
+        working-directory: frontend
+        run: npm run lint
+      - name: 单元测试
+        working-directory: frontend
+        run: npm test
       - name: 类型检查 + 构建
         working-directory: frontend
         run: npm run build

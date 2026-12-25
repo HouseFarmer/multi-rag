@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 
+import { can as hasPermission, type Permission } from "./lib/permissions";
+
 type Source = {
   chunk_id: string;
   doc_id?: string;
@@ -34,7 +36,6 @@ const STATUS_MAP: Record<string, string> = {
   failed: "失败",
 };
 
-const LS_KEY = "multirag.conversations";
 // 登录态（含 token）只放 sessionStorage：关闭标签页即清除，不在 localStorage 长期明文留存
 const SS_USER = "multirag.user";
 
@@ -217,20 +218,6 @@ function PdfPreview({ source, token, onClose }: { source: Source; token: string;
   );
 }
 
-function loadConversations(): Conversation[] {
-  try {
-    const raw = localStorage.getItem(LS_KEY);
-    if (raw) return JSON.parse(raw);
-  } catch {}
-  return [];
-}
-
-function saveConversations(cs: Conversation[]) {
-  try {
-    localStorage.setItem(LS_KEY, JSON.stringify(cs));
-  } catch {}
-}
-
 // 后端生成的会话 id 是 UUID（36 位）；本地新建会话用时间戳 id，尚未落库
 const isServerConv = (id: string) => id.length > 20;
 
@@ -239,7 +226,7 @@ function newConv(): Conversation {
 }
 
 // ---------- 登录页 ----------
-function LoginPage({ onLogin }: { onLogin: (u: any) => void }) {
+export function LoginPage({ onLogin }: { onLogin: (u: any) => void }) {
   const [username, setUsername] = useState("admin");
   const [password, setPassword] = useState("");
   const [err, setErr] = useState("");
@@ -311,7 +298,7 @@ export default function App() {
   const msgs = current?.msgs ?? [];
   // 权限点由后端下发（登录响应与 /api/auth/me 同一套值），前端只按能力显示入口，
   // 不再自己判断 role === "admin"；老会话没有 perms 时按"只读"处理（不显示任何管理入口）
-  const can = (perm: string) => Array.isArray(user?.perms) && user.perms.includes(perm);
+  const can = (perm: Permission) => hasPermission(user, perm);
 
   // 刷新页面后沿用的登录态可能是旧版本（没有 perms），拉一次 /api/auth/me 校准权限点；
   // 管理员改了角色也能在下一次刷新时生效，不必重新登录
@@ -492,7 +479,7 @@ export default function App() {
         }
       }
       setConvs((cs) => cs.map((c) => (c.id === currentId && c.title === "新对话" ? { ...c, title: q.slice(0, 24) } : c)));
-    } catch (e) {
+    } catch {
       updateCurrentMsgs((m) => {
         const copy = [...m];
         copy[copy.length - 1] = { role: "bot", text: "⚠️ 请求失败，请检查后端服务。" };
