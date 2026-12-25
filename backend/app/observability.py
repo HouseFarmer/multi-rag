@@ -116,6 +116,18 @@ RETRIEVAL_LATENCY = Histogram(
 LLM_CALLS = Counter("llm_calls_total", "LLM 调用次数", ["status"])
 CELERY_TASKS = Counter("celery_tasks_total", "Celery 任务执行次数", ["task", "status"])
 
+# ---- 模型调用治理：token 用量与耗时（成本换算放监控层，避免在代码里写死单价）----
+LLM_TOKENS = Counter("llm_tokens_total", "LLM token 用量", ["kind"])
+LLM_LATENCY = Histogram(
+    "llm_latency_seconds",
+    "LLM 流式生成耗时（秒）",
+    buckets=(0.5, 1, 2, 5, 10, 20, 30, 60, 120),
+)
+EMBED_REQUESTS = Counter(
+    "embedding_requests_total", "Embedding 请求次数", ["status"]
+)
+EMBED_TOKENS = Counter("embedding_tokens_total", "Embedding token 用量")
+
 
 # ------------------------------------------------------ 请求 id / 访问日志
 
