@@ -1,7 +1,8 @@
 """会话同步：多设备同步对话记录"""
 import json
+import uuid
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -61,7 +62,12 @@ def sync_conversation(req: SyncReq, user: dict = Depends(current_user), db: Sess
 
 @router.delete("/{conv_id}")
 def delete_conversation(conv_id: str, user: dict = Depends(current_user), db: Session = Depends(get_db)):
-    conv = db.get(Conversation, conv_id)
+    try:
+        conv_uuid = uuid.UUID(conv_id)
+    except ValueError:
+        raise HTTPException(status_code=404, detail="会话不存在")
+    conv = db.get(Conversation, conv_uuid)
+    # 只删自己的会话；别人的会话按不存在处理，不泄露是否存在
     if conv and str(conv.user_id) == user["user_id"]:
         db.delete(conv)
         db.commit()

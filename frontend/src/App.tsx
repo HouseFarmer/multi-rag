@@ -231,6 +231,9 @@ function saveConversations(cs: Conversation[]) {
   } catch {}
 }
 
+// 后端生成的会话 id 是 UUID（36 位）；本地新建会话用时间戳 id，尚未落库
+const isServerConv = (id: string) => id.length > 20;
+
 function newConv(): Conversation {
   return { id: Date.now().toString(), title: "新对话", msgs: [], createdAt: Date.now() };
 }
@@ -349,7 +352,7 @@ export default function App() {
       fetch("/api/conversations/sync", {
         method: "POST",
         headers: { "Content-Type": "application/json", Authorization: `Bearer ${user.token}` },
-        body: JSON.stringify({ conv_id: c.id.length > 20 ? c.id : null, title: c.title, messages: c.msgs }),
+        body: JSON.stringify({ conv_id: isServerConv(c.id) ? c.id : null, title: c.title, messages: c.msgs }),
       }).catch(() => {});
     }, 1000);
     return () => clearTimeout(t);
@@ -499,11 +502,23 @@ export default function App() {
 
   const deleteConv = (id: string, title: string) => {
     if (!window.confirm(`删除会话「${title}」？（数据库审计记录仍保留）`)) return;
+    // 先本地移除：同时让同步 effect 清理掉待触发的定时器，避免刚删的会话又被写回后端
     setConvs((cs) => {
       const next = cs.filter((c) => c.id !== id);
       if (currentId === id) setCurrentId(next[0]?.id ?? null);
       return next;
     });
+    // 已落库的会话还要删掉后端记录，否则刷新后会重新拉回来
+    if (isServerConv(id)) {
+      fetch(`/api/conversations/${id}`, {
+        method: "DELETE",
+        headers: { Authorization: `Bearer ${user.token}` },
+      })
+        .then((r) => {
+          if (!r.ok && r.status !== 401) alert("删除失败，请刷新后重试");
+        })
+        .catch(() => alert("删除失败，请刷新后重试"));
+    }
   };
 
   const logout = () => {
