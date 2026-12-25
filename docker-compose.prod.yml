@@ -172,6 +172,11 @@ services:
     ports:
       # 80 常被同机其他服务占用（例如已有 RAGFlow），默认用 8080，可用 HTTP_PORT 覆盖
       - "${HTTP_PORT:-8080}:80"
+      # HTTPS：证书来自 ./data/certs（自签或商用证书），端口可用 HTTPS_PORT 覆盖
+      - "${HTTPS_PORT:-8443}:8443"
+    volumes:
+      # 只挂证书，不挂代码：静态产物在镜像里
+      - ./data/certs:/etc/nginx/certs:ro
     depends_on:
       backend:
         condition: service_healthy
