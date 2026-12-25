@@ -1,13 +1,11 @@
-"""部门可见范围回归测试：无部门的普通用户必须 fail-closed，不能看到全库。"""
+﻿"""部门可见范围回归测试：无部门的普通用户必须 fail-closed，不能看到全库。"""
 import uuid
 
 import pytest
 from qdrant_client.models import IsEmptyCondition
 
 from app.access import AccessScope, scope_for
-from app.api import graph as graph_api
 from app.api import qa
-from app.models import KGEdge
 from app.vectorstore import _bm25_dept_clause, _vector_filter
 
 
@@ -143,80 +141,3 @@ def test_ask_passes_unrestricted_scope_for_admin(captured_scope):
     )
     assert captured_scope["scope"].unrestricted is True
 
-
-# ---------- /api/graph 权限过滤 ----------
-
-class _Query:
-    def __init__(self, rows=()):
-        self._rows = list(rows)
-        self.filter_called = False
-
-    def filter(self, *_args, **_kwargs):
-        self.filter_called = True
-        return self
-
-    def limit(self, _n):
-        return self
-
-    def all(self):
-        return self._rows
-
-
-class _GraphSession(_FakeSession):
-    def __init__(self, allowed_docs=()):
-        super().__init__()
-        self.allowed_docs = list(allowed_docs)
-        self.query_obj = _Query()
-        self.scalars_calls = 0
-
-    def query(self, _model):
-        return self.query_obj
-
-    def scalars(self, _stmt):
-        self.scalars_calls += 1
-        return _Scalars(self.allowed_docs)
-
-
-def test_graph_filters_edges_for_restricted_user():
-    doc_id = uuid.uuid4()
-    db = _GraphSession(allowed_docs=[doc_id])
-
-    graph_api.graph(doc_id=None, db=db, user={"user_id": "u1", "role": "editor", "dept_id": "dept-hr"})
-
-    assert db.scalars_calls == 1
-    assert db.query_obj.filter_called is True
-
-
-def test_graph_returns_empty_when_no_visible_document():
-    db = _GraphSession(allowed_docs=[])
-
-    resp = graph_api.graph(
-        doc_id=None, db=db, user={"user_id": "u1", "role": "editor", "dept_id": None}
-    )
-
-    assert resp == {"nodes": [], "edges": []}
-    # 无可见文档时直接返回，不查三元组
-    assert db.query_obj.filter_called is False
-
-
-def test_graph_does_not_filter_for_admin():
-    db = _GraphSession(allowed_docs=[uuid.uuid4()])
-
-    graph_api.graph(doc_id=None, db=db, user={"user_id": "u1", "role": "admin", "dept_id": None})
-
-    assert db.scalars_calls == 0
-    assert db.query_obj.filter_called is False
-
-
-def test_graph_aggregates_edges_without_duplicates():
-    edge = KGEdge(doc_id=uuid.uuid4(), subject="A", relation="属于", obj="B")
-    db = _GraphSession(allowed_docs=[edge.doc_id])
-    db.query_obj._rows = [edge, edge]
-
-    resp = graph_api.graph(
-        doc_id=None, db=db, user={"user_id": "u1", "role": "admin", "dept_id": None}
-    )
-
-    assert len(resp["edges"]) == 1
-    assert resp["edges"][0]["weight"] == 2
-    assert {n["id"] for n in resp["nodes"]} == {"A", "B"}

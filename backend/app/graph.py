@@ -105,47 +105,47 @@ def expand_entities(db: Session, question: str) -> list[str]:
     return [str(r.doc_id) for r in rows]
 
 
-def get_graph(db: Session, doc_id: str | None = None) -> dict:
-    """返回图谱可视化所需的 nodes / edges（合并同义实体，算度中心性）"""
+def build_graph(db: Session, doc_ids: list | None = None, limit: int = 500) -> dict:
+    """返回图谱可视化所需的 nodes / edges / doc_titles（唯一的组装实现）
+
+    doc_ids 为 None 表示不限制文档（admin）；传空列表表示没有任何可见文档。
+    """
     q = select(KGEdge)
-    if doc_id:
-        q = q.where(KGEdge.doc_id == doc_id)
-    edges = db.scalars(q.limit(500)).all()
+    if doc_ids is not None:
+        if not doc_ids:
+            return {"nodes": [], "edges": [], "doc_titles": {}}
+        q = q.where(KGEdge.doc_id.in_(doc_ids))
+    edges = db.scalars(q.limit(limit)).all()
 
     if not edges:
-        return {"nodes": [], "edges": []}
+        return {"nodes": [], "edges": [], "doc_titles": {}}
 
     # 聚合：相同 (subject, relation, object) 算权重
     agg: dict[tuple, dict] = {}
     for e in edges:
         key = (e.subject, e.relation, e.obj)
-        if key not in agg:
-            agg[key] = {"weight": 1, "doc_id": str(e.doc_id)}
-        else:
-            agg[key]["weight"] += 1
+        agg[key] = agg.get(key, 0) + 1
 
     # 节点集合 + 度（连接数）
     nodes: dict[str, dict] = {}
     out_edges = []
-    for (s, r, o), meta in agg.items():
-        for name, kind in [(s, "subject"), (o, "object")]:
+    for (s, r, o), weight in agg.items():
+        for name in (s, o):
             if name not in nodes:
-                nodes[name] = {"id": name, "label": name, "degree": 0, "kind": kind}
+                nodes[name] = {"id": name, "label": name, "degree": 0}
         nodes[s]["degree"] += 1
         nodes[o]["degree"] += 1
-        out_edges.append({"source": s, "target": o, "relation": r, "weight": meta["weight"]})
+        out_edges.append({"source": s, "target": o, "relation": r, "weight": weight})
 
-    # 关联文档名
-    doc_map = {}
-    for e in edges:
-        if str(e.doc_id) not in doc_map:
-            doc = db.get(Document, e.doc_id)
-            doc_map[str(e.doc_id)] = doc.filename if doc else "?"
+    # 关联文档名：一次批量查询，避免逐条 db.get 造成的 N+1
+    used_doc_ids = {e.doc_id for e in edges}
+    rows = db.scalars(select(Document).where(Document.id.in_(used_doc_ids))).all()
+    doc_titles = {str(d.id): d.filename for d in rows}
 
     return {
         "nodes": list(nodes.values()),
         "edges": out_edges,
-        "doc_titles": doc_map,
+        "doc_titles": doc_titles,
     }
 
 
