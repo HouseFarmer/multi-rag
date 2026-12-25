@@ -8,6 +8,7 @@ from qdrant_client.models import (
     VectorParams,
 )
 from elasticsearch import Elasticsearch
+from elasticsearch.helpers import bulk as es_bulk
 
 from .access import AccessScope
 from .config import settings
@@ -44,16 +45,15 @@ def ensure_collections():
 
 # ---------- 写入 ----------
 
-def upsert_chunk(
+def _chunk_payload(
     point_id: str,
-    vector: list[float],
     content: str,
     doc_id: str,
     dept_id: str | None,
     filename: str,
     page_no: int | None,
-):
-    payload = {
+) -> dict:
+    return {
         "doc_id": doc_id,
         "dept_id": dept_id,
         "chunk_id": point_id,
@@ -61,11 +61,32 @@ def upsert_chunk(
         "filename": filename,
         "page_no": page_no,
     }
-    qdrant.upsert(
-        collection_name=COLLECTION,
-        points=[PointStruct(id=point_id, vector=vector, payload=payload)],
-    )
-    es.index(index=COLLECTION, id=point_id, document=payload)
+
+
+def upsert_chunks(records: list[dict]) -> None:
+    """批量写入：一次 Qdrant upsert + 一次 ES bulk，避免逐块往返
+
+    records 每项需含 point_id / vector / content / doc_id / dept_id / filename / page_no。
+    """
+    if not records:
+        return
+
+    points = []
+    actions = []
+    for r in records:
+        payload = _chunk_payload(
+            point_id=r["point_id"],
+            content=r["content"],
+            doc_id=r["doc_id"],
+            dept_id=r.get("dept_id"),
+            filename=r["filename"],
+            page_no=r.get("page_no"),
+        )
+        points.append(PointStruct(id=r["point_id"], vector=r["vector"], payload=payload))
+        actions.append({"_index": COLLECTION, "_id": r["point_id"], "_source": payload})
+
+    qdrant.upsert(collection_name=COLLECTION, points=points)
+    es_bulk(es, actions)
 
 
 # ---------- 检索 ----------
