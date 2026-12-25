@@ -48,8 +48,14 @@ multi-rag/
 
 ```bash
 cp .env.example .env
-# 填入 LLM_API_KEY / EMBED_API_KEY / APP_SECRET
+# 必填：POSTGRES_PASSWORD（不填 docker compose 会直接报错，没有弱口令默认值）
+# 另外填入 LLM_API_KEY / EMBED_API_KEY / APP_SECRET
+# 生成口令示例：openssl rand -base64 24
 ```
+
+> 改过 `POSTGRES_PASSWORD` 之后，旧的 `pgdata` 卷里还是旧口令。本地开发可以
+> `docker compose down -v` 重建；已有数据则用
+> `ALTER USER multirag WITH PASSWORD '<新口令>';` 改库里的口令。
 
 2. 启动全部服务：
 
