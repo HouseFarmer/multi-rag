@@ -737,11 +737,14 @@ export default function App() {
 function AdminPanel({ user }: { user: any }) {
   const [health, setHealth] = useState<any>(null);
   const [logs, setLogs] = useState<any[]>([]);
+  const [opLogs, setOpLogs] = useState<any[]>([]);
 
   useEffect(() => {
     const h = { Authorization: `Bearer ${user.token}` };
     fetch("/api/admin/health", { headers: h }).then((r) => r.json()).then(setHealth);
     fetch("/api/admin/audit", { headers: h }).then((r) => r.json()).then(setLogs);
+    // 操作审计：登录/上传/删除/下载，含被拒绝的越权尝试
+    fetch("/api/admin/audit-logs?limit=50", { headers: h }).then((r) => r.json()).then(setOpLogs);
   }, [user]);
 
   return (
@@ -771,6 +774,20 @@ function AdminPanel({ user }: { user: any }) {
             {l.feedback !== null && l.feedback !== undefined && (
               <span style={{ color: l.feedback === 1 ? "green" : "red", marginLeft: 8 }}>{l.feedback === 1 ? "👍" : "👎"}</span>
             )}
+          </div>
+        ))}
+      </div>
+      <h2 style={{ marginBottom: 16 }}>操作审计（{opLogs.length}）</h2>
+      <div className="card">
+        {opLogs.length === 0 && <div style={{ color: "#aaa" }}>暂无操作记录</div>}
+        {opLogs.map((l) => (
+          <div key={l.id} style={{ padding: "6px 0", borderBottom: "1px solid #eee", fontSize: 13 }}>
+            <span style={{ color: "#999", fontSize: 12 }}>{l.created_at}</span>
+            <b style={{ margin: "0 6px" }}>{l.actor || "-"}</b>
+            <code>{l.action}</code>
+            <span style={{ marginLeft: 6, color: l.result === "success" ? "#2d7d46" : "#c0392b" }}>{l.result}</span>
+            {l.target_id && <span style={{ color: "#666", marginLeft: 6 }}>{l.target_type}:{l.target_id.slice(0, 8)}</span>}
+            {l.detail && <div style={{ color: "#888", fontSize: 12 }}>{l.detail}</div>}
           </div>
         ))}
       </div>

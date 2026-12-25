@@ -3,11 +3,12 @@ import os
 import re
 import uuid
 
-from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, UploadFile
 from sqlalchemy import delete as sa_delete
 from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
 
+from .. import audit
 from ..access import scope_for
 from ..config import settings
 from ..db import get_db
@@ -90,6 +91,7 @@ def upload(
     dept_id: str | None = Form(None),
     db: Session = Depends(get_db),
     user: dict = Depends(require_permission(Permission.DOC_UPLOAD)),
+    request: Request = None,
 ):
     os.makedirs(settings.upload_dir, exist_ok=True)
 
@@ -135,6 +137,16 @@ def upload(
                 "dept_id": final_dept,
             }
         },
+    )
+    audit.record(
+        "doc_upload",
+        user=user,
+        target_type="document",
+        target_id=doc.id,
+        request=request,
+        filename=filename,
+        size_bytes=size,
+        dept_id=final_dept,
     )
 
     # 触发异步解析，并把当前请求的 trace id 传给 worker
@@ -196,11 +208,13 @@ def delete_document(
     doc_id: str,
     db: Session = Depends(get_db),
     user: dict = Depends(require_permission(Permission.DOC_DELETE)),
+    request: Request = None,
 ):
     """删除文档：清理上传文件 + chunks 表 + Qdrant/ES 向量
 
     权限点只回答"能删文档"，能删哪一篇由数据范围决定：
     admin 可删任意（含公开文档），部门 editor 只能删本部门文档，公开文档不允许部门管理员删。
+    越权尝试同样写审计（合规要求"被拒绝的操作也要留痕"）。
     """
     r = db.get(Document, doc_id)
     if not r:
@@ -209,8 +223,26 @@ def delete_document(
     scope = scope_for(user)
     if scope.restricted:
         if r.dept_id is None:
+            audit.record(
+                "doc_delete",
+                user=user,
+                result="denied",
+                target_type="document",
+                target_id=doc_id,
+                request=request,
+                reason="public_doc_admin_only",
+            )
             raise HTTPException(status_code=403, detail="公开文档仅管理员可删除")
         if str(r.dept_id) != scope.dept_id:
+            audit.record(
+                "doc_delete",
+                user=user,
+                result="denied",
+                target_type="document",
+                target_id=doc_id,
+                request=request,
+                reason="other_dept",
+            )
             raise HTTPException(status_code=403, detail="只能删除本部门的文档")
 
     # 1. 删向量库 / 索引
@@ -228,6 +260,15 @@ def delete_document(
     db.delete(r)
     db.commit()
 
+    audit.record(
+        "doc_delete",
+        user=user,
+        target_type="document",
+        target_id=doc_id,
+        request=request,
+        filename=r.filename,
+    )
+
     return {"deleted": str(r.id), "filename": r.filename}
 
 
@@ -236,6 +277,7 @@ def download_document(
     doc_id: str,
     db: Session = Depends(get_db),
     user: dict = Depends(require_permission(Permission.DOC_DOWNLOAD)),
+    request: Request = None,
 ):
     """返回原始文件，供前端 pdf.js 渲染高亮预览"""
     from fastapi.responses import FileResponse
@@ -245,6 +287,15 @@ def download_document(
         raise HTTPException(status_code=404, detail="file not found")
 
     _ensure_document_visible(user, r)
+
+    audit.record(
+        "doc_download",
+        user=user,
+        target_type="document",
+        target_id=doc_id,
+        request=request,
+        filename=r.filename,
+    )
 
     media = r.mime_type or "application/octet-stream"
     return FileResponse(r.file_path, media_type=media, filename=r.filename)
