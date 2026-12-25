@@ -133,6 +133,77 @@ docker compose up -d --build
 `METRICS_TOKEN`
 （默认值见 `.env.example`）。
 
+## 生产部署（单机 Docker Compose）
+
+生产用 **`docker-compose.prod.yml`**，与本地开发的 `docker-compose.yml` 区别：
+
+| 项 | 开发 compose | 生产 compose |
+| --- | --- | --- |
+| 后端 | `uvicorn --reload` + 源码挂载 | 无 reload、多阶段镜像、`--proxy-headers` |
+| 前端 | `vite dev server`（5173） | 多阶段构建 + Nginx 托管，反代 `/api`，SSE 关闭缓冲 |
+| 端口 | PG/Redis/Qdrant/ES 全映射到宿主 | 只暴露 80，中间件仅内网可达 |
+| Redis | 无持久化 | AOF 持久化（重启不掉登录与限流计数） |
+| 运维 | 无 restart / 无资源上限 / 无日志轮转 | 全部具备，json 日志 50m×3 轮转 |
+
+前置：4C8G 以上（worker 限 4G、ES 限 2G）、Docker 24+ 与 compose v2；云安全组**只放 22 与 80**。
+
+### 1. 配置环境变量
+
+```bash
+git clone <repo> && cd multi-rag
+cp .env.production.example .env
+# 逐项替换占位符；三个密钥建议用 openssl rand -hex 32 生成
+# APP_SECRET / POSTGRES_PASSWORD / METRICS_TOKEN
+# 必改：SEED_*_PASSWORD、LLM_API_KEY、EMBED_API_KEY、CORS_ORIGINS=http://<公网IP>
+```
+
+### 2. 构建并启动
+
+```bash
+docker compose -f docker-compose.prod.yml up -d --build
+docker compose -f docker-compose.prod.yml ps      # 等 health 变 healthy
+```
+
+> worker 需要 docling 模型。若新机器上镜像里没有模型缓存，把 `.env` 的
+> `HF_HUB_OFFLINE` / `TRANSFORMERS_OFFLINE` 改为 `0`，或在开发机上先构建好的
+> `multirag-worker:with-models` 镜像导入（`docker save | docker load`）。
+
+### 3. 冒烟检查
+
+```bash
+BASE_URL=http://<公网IP> ADMIN_PASSWORD=<SEED_ADMIN_PASSWORD> ./scripts/smoke.sh
+```
+
+### 4. 备份与恢复
+
+```bash
+# 手动备份一次
+./scripts/backup.sh
+# crontab：每天 03:30 备份，保留 14 天
+30 3 * * * cd /opt/multi-rag && ./scripts/backup.sh >> /var/log/multirag-backup.log 2>&1
+```
+
+备份包含 PostgreSQL（`pg_dump -Fc`）、`data/uploads`、Qdrant 与 ES 数据卷。
+恢复顺序：先 `up -d` 起空栈 → 恢复 PG → 恢复 Qdrant/ES 卷 → 恢复 uploads → 重启 backend 与 worker。
+
+### 5. 发版与回滚
+
+```bash
+# 发版
+git pull && docker compose -f docker-compose.prod.yml up -d --build
+# 回滚（数据卷不受影响）
+git checkout <上一个提交> && docker compose -f docker-compose.prod.yml up -d --build
+```
+
+### 上线前必须知道的限制
+
+- **暂无 HTTPS**：只开 80。有域名后加 443 server 块并挂证书、80 跳转 443，同时把 `CORS_ORIGINS` 换成域名
+- **API 单 worker**（`WEB_CONCURRENCY=1`）：`prometheus_client` 默认 registry 是进程内的，多 worker 会让指标分散；要扩并发需先启用 multiprocess 模式
+- **ES 关闭了鉴权**：只依赖「不映射端口」这一层隔离，不要把 9200 暴露到公网
+- **没有监控抓取**：Prometheus 抓 `http://<IP>/metrics`；设了 `METRICS_TOKEN` 需带 `Authorization: Bearer`
+- **没有 Alembic**：schema 变更靠启动期 `create_all` + 补列，动表结构前务必先备份
+- 上传文件与 `data/` 同盘，容量与权限要提前规划（建议单独挂一块数据盘到 `./data`）
+
 ## 测试
 
 测试不依赖数据库与中间件（审计写入在 `tests/conftest.py` 里重定向到内存），当前 **194 项**：

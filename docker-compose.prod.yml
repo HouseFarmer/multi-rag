@@ -1,0 +1,184 @@
+# 生产部署（单机）：
+#   1) cp .env.production.example .env 并填好密钥
+#   2) docker compose -f docker-compose.prod.yml up -d --build
+#
+# 与 docker-compose.yml（本地开发）的区别：
+#   - 后端不用 --reload；前端用 Nginx 托管静态产物并反代 /api（同域，无 CORS 问题）
+#   - 只对外暴露 80，PG/Redis/Qdrant/ES 均只在内网可达
+#   - Redis 开 AOF 并持久化：重启不会把所有人的登录态、限流计数、任务结果清空
+#   - 所有服务带 restart 策略、内存上限、日志轮转（避免 json 日志把磁盘写满）
+name: multirag-prod
+
+x-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: "50m"
+    max-file: "3"
+
+x-backend-env: &backend-env
+  DATABASE_URL: "postgresql+psycopg://${POSTGRES_USER:-multirag}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-multirag}"
+  REDIS_URL: redis://redis:6379/0
+  QDRANT_URL: http://qdrant:6333
+  ES_URL: http://elasticsearch:9200
+  HF_ENDPOINT: https://hf-mirror.com
+  # 首次部署若镜像内没有模型缓存，把这两项改为 0 让 worker 启动时下载
+  HF_HUB_OFFLINE: "${HF_HUB_OFFLINE:-1}"
+  TRANSFORMERS_OFFLINE: "${TRANSFORMERS_OFFLINE:-1}"
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: multirag-prod-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-multirag}
+      POSTGRES_PASSWORD: "${POSTGRES_PASSWORD:?请在 .env 中设置 POSTGRES_PASSWORD（参考 .env.production.example）}"
+      POSTGRES_DB: ${POSTGRES_DB:-multirag}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    mem_limit: 1g
+    logging: *default-logging
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-multirag} -d ${POSTGRES_DB:-multirag}"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  redis:
+    image: redis:7-alpine
+    container_name: multirag-prod-redis
+    restart: unless-stopped
+    # 会话、登录限流计数、Celery 结果都在 Redis：开 AOF，重启不掉登录
+    command: ["redis-server", "--appendonly", "yes", "--appendfsync", "everysec"]
+    volumes:
+      - redisdata:/data
+    mem_limit: 512m
+    logging: *default-logging
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 3s
+      retries: 10
+
+  qdrant:
+    image: qdrant/qdrant:v1.12.4
+    container_name: multirag-prod-qdrant
+    restart: unless-stopped
+    volumes:
+      - qdrantdata:/qdrant/storage
+    mem_limit: 1g
+    logging: *default-logging
+
+  elasticsearch:
+    image: docker.elastic.co/elasticsearch/elasticsearch:8.11.0
+    container_name: multirag-prod-es
+    restart: unless-stopped
+    environment:
+      - discovery.type=single-node
+      # 未映射端口，只在私有 docker 网络内可达；若要跨主机访问必须开启 xpack.security
+      - xpack.security.enabled=false
+      - ES_JAVA_OPTS=-Xms1g -Xmx1g
+    volumes:
+      - esdata:/usr/share/elasticsearch/data
+    mem_limit: 2g
+    logging: *default-logging
+    healthcheck:
+      test: ["CMD-SHELL", "curl -s http://localhost:9200/_cluster/health | grep -q '\"status\":\"green\"\\|\"status\":\"yellow\"'"]
+      interval: 10s
+      timeout: 5s
+      retries: 20
+
+  backend:
+    build: ./backend
+    container_name: multirag-prod-backend
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      <<: *backend-env
+    volumes:
+      - ./data:/data
+    # 单 worker：prometheus_client 的默认 registry 是进程内的，多 worker 会让指标分散
+    # （要扩并发请先按 README「生产部署」一节启用 multiprocess 模式）
+    command:
+      - uvicorn
+      - app.main:app
+      - --host
+      - 0.0.0.0
+      - --port
+      - "8000"
+      - --workers
+      - "${WEB_CONCURRENCY:-1}"
+      - --no-access-log
+      - --proxy-headers
+      - --forwarded-allow-ips
+      - "*"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      qdrant:
+        condition: service_started
+      elasticsearch:
+        condition: service_healthy
+    mem_limit: 2g
+    logging: *default-logging
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://localhost:8000/health/live || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 60s
+
+  worker:
+    # 复用已含 docling 模型的镜像；新机器首次需要构建一次（见 README）
+    image: ${WORKER_IMAGE:-multirag-worker:with-models}
+    build: ./backend
+    container_name: multirag-prod-worker
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      <<: *backend-env
+    volumes:
+      - ./data:/data
+    command: celery -A app.celery_app worker --loglevel=info --concurrency=2
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      qdrant:
+        condition: service_started
+      elasticsearch:
+        condition: service_healthy
+    mem_limit: 4g
+    logging: *default-logging
+
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile.prod
+    container_name: multirag-prod-frontend
+    restart: unless-stopped
+    ports:
+      - "80:80"
+    depends_on:
+      backend:
+        condition: service_healthy
+    mem_limit: 256m
+    logging: *default-logging
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q --spider http://localhost/ || exit 1"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+
+volumes:
+  pgdata:
+    name: multirag_pgdata
+  qdrantdata:
+    name: multirag_qdrantdata
+  esdata:
+    name: multirag_esdata
+  redisdata:
+    name: multirag_redisdata

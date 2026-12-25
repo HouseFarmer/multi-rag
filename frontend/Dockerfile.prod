@@ -1,0 +1,18 @@
+# 生产前端镜像：构建静态产物后交给 Nginx 托管，并反代 /api 到后端
+# 与开发用的 Dockerfile 区别：不跑 vite dev server，不含 node_modules，镜像更小更快
+
+# ---------- 构建阶段 ----------
+FROM node:20-alpine AS build
+WORKDIR /app
+# 用 lock 文件安装，保证镜像依赖与 CI 一致
+COPY package.json package-lock.json ./
+RUN npm ci
+COPY . .
+RUN npm run build
+
+# ---------- 运行阶段 ----------
+FROM nginx:1.27-alpine
+# 关掉官方镜像默认的 default.conf，用项目自己的反代配置
+COPY nginx.conf /etc/nginx/conf.d/default.conf
+COPY --from=build /app/dist /usr/share/nginx/html
+EXPOSE 80
