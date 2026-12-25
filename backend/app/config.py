@@ -10,6 +10,10 @@ class Settings(BaseSettings):
     cors_origins: str = "http://localhost:5173"
     upload_dir: str = "/data/uploads"
 
+    # 上传限制：解析失败的最大来源是"用户传了不该传的东西"，在入口就拦住
+    max_upload_mb: int = 50
+    allowed_extensions: str = ".pdf,.docx,.xlsx,.pptx,.txt,.md"
+
     # 可观测性
     service_name: str = "multi-rag-api"   # 日志/探活里标识服务，便于多服务检索
     log_level: str = "INFO"
@@ -71,6 +75,14 @@ class Settings(BaseSettings):
     @property
     def cors_origins_list(self) -> list[str]:
         return [o.strip() for o in self.cors_origins.split(",") if o.strip()]
+
+    @property
+    def max_upload_bytes(self) -> int:
+        return self.max_upload_mb * 1024 * 1024
+
+    @property
+    def allowed_extension_set(self) -> set[str]:
+        return {e.strip().lower() for e in self.allowed_extensions.split(",") if e.strip()}
 
 
 settings = Settings()

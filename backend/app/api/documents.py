@@ -1,6 +1,6 @@
 """文档上传 / 列表 / 状态 / 删除（权限点 + 部门数据范围）"""
 import os
-import shutil
+import re
 import uuid
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
@@ -12,7 +12,7 @@ from ..access import scope_for
 from ..config import settings
 from ..db import get_db
 from ..models import Chunk, Dept, Document, DocStatus
-from ..observability import current_request_id
+from ..observability import current_request_id, logger
 from ..permissions import Permission, has_permission
 from ..tasks import parse_document_task
 from ..vectorstore import delete_by_doc
@@ -20,12 +20,58 @@ from .auth import require_permission
 
 router = APIRouter(prefix="/api/documents", tags=["documents"])
 
+# 边写边校验大小的分块大小
+_WRITE_CHUNK = 1 << 20
+
+
+def _safe_filename(name: str | None) -> str:
+    """只保留文件名本身：去掉目录部分与控制字符，限制长度。
+
+    上传的文件名会进数据库、日志与 Content-Disposition，
+    带 ``../`` 或换行的名字既会污染日志，也可能被下游当成路径使用。
+    """
+    base = os.path.basename((name or "").replace("\\", "/"))
+    base = re.sub(r"[\x00-\x1f\x7f]", "", base).strip()
+    return base[:200] or "unnamed"
+
+
+def _save_upload(file: UploadFile, dest: str, limit: int) -> int:
+    """流式落盘并累计校验大小，超限立即中止并删掉半成品。
+
+    不信任 ``UploadFile.size`` 与 Content-Length（客户端都能伪造），
+    以实际写入字节数为准。
+    """
+    written = 0
+    try:
+        with open(dest, "wb") as out:
+            while True:
+                block = file.file.read(_WRITE_CHUNK)
+                if not block:
+                    break
+                written += len(block)
+                if written > limit:
+                    raise HTTPException(
+                        status_code=413,
+                        detail=f"文件超过 {settings.max_upload_mb}MB 上限",
+                    )
+                out.write(block)
+    except Exception:
+        if os.path.exists(dest):
+            os.remove(dest)  # 半成品不留在磁盘上
+        raise
+
+    if written == 0:
+        os.remove(dest)
+        raise HTTPException(status_code=400, detail="文件为空")
+    return written
+
 
 def _ensure_document_visible(user: dict, doc: Document) -> None:
     """数据范围校验：受限用户只能操作本部门 + 公开文档"""
     scope = scope_for(user)
     if scope.restricted and doc.dept_id is not None and str(doc.dept_id) != scope.dept_id:
         raise HTTPException(status_code=403, detail="无权访问该文档")
+
 
 
 @router.get("/depts")
@@ -46,11 +92,18 @@ def upload(
     user: dict = Depends(require_permission(Permission.DOC_UPLOAD)),
 ):
     os.makedirs(settings.upload_dir, exist_ok=True)
-    saved_name = f"{uuid.uuid4()}_{file.filename}"
-    saved_path = os.path.join(settings.upload_dir, saved_name)
 
-    with open(saved_path, "wb") as f:
-        shutil.copyfileobj(file.file, f)
+    filename = _safe_filename(file.filename)
+    ext = os.path.splitext(filename)[1].lower()
+    if ext not in settings.allowed_extension_set:
+        raise HTTPException(
+            status_code=400,
+            detail=f"不支持的文件类型 {ext or '(无扩展名)'}，仅支持 {settings.allowed_extensions}",
+        )
+
+    # 落盘名与用户文件名解耦：只用 uuid + 白名单后缀，避免奇怪字符与路径穿越
+    saved_path = os.path.join(settings.upload_dir, f"{uuid.uuid4().hex}{ext}")
+    size = _save_upload(file, saved_path, settings.max_upload_bytes)
 
     # 权限规则：
     # - 有 dept:assign 的角色（admin）：可指定 dept_id（不填则归为公开 None）
@@ -61,16 +114,28 @@ def upload(
         final_dept = user.get("dept_id")
 
     doc = Document(
-        filename=file.filename,
+        filename=filename,
         file_path=saved_path,
         mime_type=file.content_type,
-        size_bytes=os.path.getsize(saved_path),
+        size_bytes=size,
         dept_id=final_dept,
         status=DocStatus.PENDING,
     )
     db.add(doc)
     db.commit()
     db.refresh(doc)
+
+    logger.info(
+        "document_uploaded",
+        extra={
+            "fields": {
+                "doc_id": str(doc.id),
+                "filename": filename,
+                "size_bytes": size,
+                "dept_id": final_dept,
+            }
+        },
+    )
 
     # 触发异步解析，并把当前请求的 trace id 传给 worker
     parse_document_task.delay(str(doc.id), request_id=current_request_id())
