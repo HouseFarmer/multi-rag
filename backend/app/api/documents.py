@@ -11,6 +11,7 @@ from sqlalchemy.orm import Session
 from ..config import settings
 from ..db import get_db
 from ..models import Chunk, Dept, Document, DocStatus
+from ..observability import current_request_id
 from ..tasks import parse_document_task
 from ..vectorstore import delete_by_doc
 from .auth import current_user, require_admin
@@ -59,8 +60,8 @@ def upload(
     db.commit()
     db.refresh(doc)
 
-    # 触发异步解析
-    parse_document_task.delay(str(doc.id))
+    # 触发异步解析，并把当前请求的 trace id 传给 worker
+    parse_document_task.delay(str(doc.id), request_id=current_request_id())
 
     return {"doc_id": str(doc.id), "status": doc.status}
 

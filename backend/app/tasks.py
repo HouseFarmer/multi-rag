@@ -9,6 +9,7 @@ from .db import SessionLocal
 from .embedding import embed_texts
 from .graph import save_triples
 from .models import Chunk, DocStatus, Document, KGEdge
+from .observability import CELERY_TASKS, logger, request_id_ctx
 from .parser import chunk_texts, parse_document
 from . import vectorstore as vs
 
@@ -85,7 +86,10 @@ def index_document(db: Session, doc: Document) -> int:
         for pc in chunks[:_GRAPH_CHUNK_LIMIT]:
             save_triples(db, str(doc.id), pc.text)
     except Exception as ge:  # noqa: BLE001
-        print(f"[graph] 三元组抽取失败（不影响主流程）: {ge}")
+        logger.warning(
+            "graph_extraction_failed",
+            extra={"fields": {"doc_id": str(doc.id), "error": str(ge)[:200]}},
+        )
 
     doc.status = DocStatus.READY
     db.commit()
@@ -93,17 +97,34 @@ def index_document(db: Session, doc: Document) -> int:
 
 
 @celery.task
-def parse_document_task(doc_id: str):
+def parse_document_task(doc_id: str, request_id: str | None = None):
+    """异步解析文档。
+
+    request_id 由上传接口透传进来，worker 日志与上传请求共用同一个 trace id，
+    排查"上传后卡在 parsing"时直接按 id 串起前后端日志。
+    """
+    token = request_id_ctx.set(request_id) if request_id else None
+    task_id = getattr(parse_document_task.request, "id", None)
+    fields = {"task_id": task_id, "doc_id": doc_id}
     db: Session = SessionLocal()
     try:
         doc = db.get(Document, doc_id)
         if not doc:
+            CELERY_TASKS.labels(task="parse_document", status="not_found").inc()
+            logger.warning("parse_task_doc_missing", extra={"fields": fields})
             return "doc not found"
 
         doc.status = DocStatus.PARSING
         db.commit()
+        logger.info("parse_task_started", extra={"fields": fields})
 
-        return f"parsed {index_document(db, doc)} chunks"
+        chunk_count = index_document(db, doc)
+        CELERY_TASKS.labels(task="parse_document", status="ok").inc()
+        logger.info(
+            "parse_task_finished",
+            extra={"fields": {**fields, "chunk_count": chunk_count}},
+        )
+        return f"parsed {chunk_count} chunks"
 
     except Exception as e:  # noqa: BLE001
         db.rollback()
@@ -111,6 +132,10 @@ def parse_document_task(doc_id: str):
         if doc:
             doc.status = DocStatus.FAILED
             db.commit()
+        CELERY_TASKS.labels(task="parse_document", status="error").inc()
+        logger.error("parse_task_failed", exc_info=e, extra={"fields": fields})
         return f"error: {e}"
     finally:
         db.close()
+        if token is not None:
+            request_id_ctx.reset(token)

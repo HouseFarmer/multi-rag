@@ -1,11 +1,13 @@
 """混合检索：向量 + BM25 + Multi-Query 多路召回 -> RRF 融合 -> Cross-encoder Reranker 精排"""
 import re
+import time
 
 from . import query_rewrite
 from . import reranker
 from . import vectorstore as vs
 from .access import AccessScope
 from .config import settings
+from .observability import RETRIEVAL_LATENCY
 
 
 def _rrf_fuse(*ranked_lists: list[dict], k: int = 60) -> list[dict]:
@@ -34,6 +36,7 @@ def compute_confidence(candidates: list[dict]) -> float:
 
 def hybrid_retrieve(question: str, query_vec: list[float], scope: AccessScope) -> list[dict]:
     """多路召回：原查询向量 + Multi-Query 改写向量 + BM25 -> RRF 融合 -> Cross-encoder 精排"""
+    started = time.perf_counter()
     # 1. 原查询召回
     v_main = vs.search_vector(query_vec, scope, settings.top_k_vector)
     b_main = vs.search_bm25(question, scope, settings.top_k_bm25)
@@ -63,4 +66,5 @@ def hybrid_retrieve(question: str, query_vec: list[float], scope: AccessScope) -
     top = reranked[: settings.top_n_rerank]
     for i, c in enumerate(top):
         c["confidence"] = compute_confidence([c]) if i == 0 else None
+    RETRIEVAL_LATENCY.observe(time.perf_counter() - started)
     return top

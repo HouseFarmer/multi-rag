@@ -3,10 +3,18 @@ from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
-from .api import admin, auth, conversations, documents, graph, qa
+from .api import admin, auth, conversations, documents, graph, ops, qa
 from .config import settings
 from .db import Base, engine, SessionLocal
+from .observability import (
+    RequestContextMiddleware,
+    logger,
+    register_exception_handlers,
+    setup_logging,
+)
 from . import vectorstore as vs
+
+setup_logging()
 
 app = FastAPI(title="Multi-RAG", version="0.1.0")
 
@@ -17,6 +25,9 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+# 放在 CORS 之后添加 => 位于最外层，连预检请求都有 request_id 与访问日志
+app.add_middleware(RequestContextMiddleware)
+register_exception_handlers(app)
 
 
 def _ensure_columns_and_seed():
@@ -87,7 +98,10 @@ def _seed_users(db: Session, depts: dict) -> None:
             # 配了口令就一直以 .env 为准：改 .env 后重启即可生效
             user.password_hash = hash_password(password)
         elif user is None:
-            print(f"[startup] 未设置 SEED_{username.upper()}_PASSWORD，跳过种子账号 {username}")
+            logger.warning(
+                "seed_user_skipped",
+                extra={"fields": {"username": username, "reason": "SEED_*_PASSWORD 未设置"}},
+            )
             continue
 
         # 补齐角色与部门（不改已设置的口令）
@@ -104,7 +118,9 @@ def on_startup():
     try:
         vs.ensure_collections()
     except Exception as e:  # noqa: BLE001
-        print(f"[startup] vector store not ready yet: {e}")
+        logger.warning(
+            "vector_store_not_ready", extra={"fields": {"error": str(e)}}
+        )
 
 
 app.include_router(auth.router)
@@ -113,8 +129,4 @@ app.include_router(documents.router)
 app.include_router(qa.router)
 app.include_router(admin.router)
 app.include_router(graph.router)
-
-
-@app.get("/health")
-def health():
-    return {"status": "ok"}
+app.include_router(ops.router)  # /health /health/live /health/ready /metrics
