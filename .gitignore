@@ -9,6 +9,8 @@
 data/
 logs/
 *.log
+# 生产备份落盘目录（含数据库导出，绝不入库）
+backups/
 
 # ---------- Python ----------
 __pycache__/
