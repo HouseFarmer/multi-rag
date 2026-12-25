@@ -35,7 +35,8 @@ const STATUS_MAP: Record<string, string> = {
 };
 
 const LS_KEY = "multirag.conversations";
-const LS_USER = "multirag.user";
+// 登录态（含 token）只放 sessionStorage：关闭标签页即清除，不在 localStorage 长期明文留存
+const SS_USER = "multirag.user";
 
 // ---------- PDF 高亮预览弹窗 ----------
 // 知识图谱可视化：力导向布局（纯SVG，无第三方库）
@@ -249,7 +250,7 @@ function LoginPage({ onLogin }: { onLogin: (u: any) => void }) {
     });
     if (r.ok) {
       const u = await r.json();
-      localStorage.setItem(LS_USER, JSON.stringify(u));
+      sessionStorage.setItem(SS_USER, JSON.stringify(u));
       onLogin(u);
     } else {
       setErr("用户名或密码错误");
@@ -289,7 +290,7 @@ function LoginPage({ onLogin }: { onLogin: (u: any) => void }) {
 
 export default function App() {
   const [user, setUser] = useState<any>(() => {
-    try { return JSON.parse(localStorage.getItem(LS_USER) || "null"); } catch { return null; }
+    try { return JSON.parse(sessionStorage.getItem(SS_USER) || "null"); } catch { return null; }
   });
   const [view, setView] = useState<"chat" | "admin" | "graph">("chat");
   const [convs, setConvs] = useState<Conversation[]>([]);
@@ -311,7 +312,15 @@ export default function App() {
     if (!user) return;
     // 从后端拉会话列表
     fetch("/api/conversations", { headers: { Authorization: `Bearer ${user.token}` } })
-      .then((r) => (r.ok ? r.json() : []))
+      .then((r) => {
+        if (r.status === 401) {
+          // 会话已过期（后端有绝对有效期），回到登录页
+          sessionStorage.removeItem(SS_USER);
+          setUser(null);
+          return [];
+        }
+        return r.ok ? r.json() : [];
+      })
       .then((rows) => {
         if (rows && rows.length > 0) {
           const cs: Conversation[] = rows.map((r: any) => ({
@@ -401,7 +410,7 @@ export default function App() {
       });
 
       if (res.status === 401) {
-        localStorage.removeItem(LS_USER);
+        sessionStorage.removeItem(SS_USER);
         setUser(null);
         return;
       }
@@ -499,7 +508,7 @@ export default function App() {
 
   const logout = () => {
     fetch("/api/auth/logout", { method: "POST", headers: { Authorization: `Bearer ${user.token}` } });
-    localStorage.removeItem(LS_USER);
+    sessionStorage.removeItem(SS_USER);
     setUser(null);
   };
 
