@@ -115,9 +115,25 @@ docker compose up -d --build
 （有 `doc:upload` 才显示上传、有 `audit:read` 才显示管理后台、有 `doc:delete` 才显示删除按钮），
 不再判断 `role === "admin"`。
 
+## 安全与可靠性
+
+| 能力 | 实现 | 位置 |
+| --- | --- | --- |
+| 登录限流 | 用户名 + IP 双维度计数（Redis），窗口内超限返回 429 + `Retry-After`；计数器故障时 fail-open | `app/ratelimit.py` |
+| 安全响应头 | `nosniff` / `X-Frame-Options: DENY` / `Referrer-Policy`，`/api/*` 加 `no-store`，非文档页严格 CSP，https 下 HSTS | `app/http_security.py` |
+| 操作审计 | `audit_logs` 表记录登录/上传/删除/下载/查看审计，**含被拒绝的越权尝试**；独立事务，业务回滚也留痕 | `app/audit.py` |
+| 上传硬化 | 扩展名白名单、流式大小上限（默认 50MB）、文件名净化、失败清理半成品 | `app/api/documents.py` |
+| 任务可靠性 | 失败抛异常（不再伪装成功）、指数退避重试、`acks_late` + `reject_on_worker_lost`、软/硬超时 | `app/tasks.py`、`app/celery_app.py` |
+| 模型治理 | LLM/Embedding 超时与重试、上下文按字符上限截断、token 与耗时指标、LLM 失败降级为 SSE `error` 事件 | `app/llm.py`、`app/embedding.py` |
+
+相关环境变量：`MAX_UPLOAD_MB`、`ALLOWED_EXTENSIONS`、`LOGIN_MAX_ATTEMPTS`、`LOGIN_IP_MAX_ATTEMPTS`、
+`LOGIN_WINDOW_SECONDS`、`CELERY_SOFT_TIME_LIMIT`、`CELERY_TIME_LIMIT`、`CELERY_MAX_RETRIES`、
+`LLM_TIMEOUT`、`LLM_MAX_RETRIES`、`LLM_MAX_CONTEXT_CHARS`、`EMBED_TIMEOUT`、`EMBED_MAX_RETRIES`
+（默认值见 `.env.example`）。
+
 ## 测试
 
-冒烟测试不依赖数据库与中间件，只校验应用可导入、`/health` 可用：
+测试不依赖数据库与中间件（审计写入在 `tests/conftest.py` 里重定向到内存），当前 **194 项**：
 
 ```bash
 cd backend
