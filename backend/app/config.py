@@ -14,6 +14,11 @@ class Settings(BaseSettings):
     max_upload_mb: int = 50
     allowed_extensions: str = ".pdf,.docx,.xlsx,.pptx,.txt,.md"
 
+    # 登录限流（防口令爆破）：窗口内失败次数超限即锁定该账号/IP
+    login_max_attempts: int = 5
+    login_ip_max_attempts: int = 20
+    login_window_seconds: int = 900
+
     # 可观测性
     service_name: str = "multi-rag-api"   # 日志/探活里标识服务，便于多服务检索
     log_level: str = "INFO"

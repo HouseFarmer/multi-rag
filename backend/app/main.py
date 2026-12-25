@@ -6,6 +6,7 @@ from sqlalchemy.orm import Session
 from .api import admin, auth, conversations, documents, graph, ops, qa
 from .config import settings
 from .db import Base, engine, SessionLocal
+from .http_security import SecurityHeadersMiddleware
 from .observability import (
     RequestContextMiddleware,
     logger,
@@ -27,6 +28,8 @@ app.add_middleware(
 )
 # 放在 CORS 之后添加 => 位于最外层，连预检请求都有 request_id 与访问日志
 app.add_middleware(RequestContextMiddleware)
+# 安全响应头：对 API 响应补 nosniff / DENY / no-store / CSP
+app.add_middleware(SecurityHeadersMiddleware)
 register_exception_handlers(app)
 
 

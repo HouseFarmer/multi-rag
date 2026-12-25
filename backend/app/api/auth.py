@@ -11,7 +11,7 @@ import time
 from typing import Callable
 
 import redis
-from fastapi import APIRouter, Depends, Header, HTTPException
+from fastapi import APIRouter, Depends, Header, HTTPException, Request
 from pydantic import BaseModel
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -19,7 +19,14 @@ from sqlalchemy.orm import Session
 from ..config import settings
 from ..db import get_db
 from ..models import Dept, User
+from ..observability import logger
 from ..permissions import Permission, has_permission, permission_values
+from ..ratelimit import (
+    check_login_allowed,
+    client_ip,
+    record_login_failure,
+    reset_login_failures,
+)
 from ..security import hash_password, needs_rehash, verify_password
 
 router = APIRouter(prefix="/api/auth", tags=["auth"])
@@ -36,10 +43,27 @@ class LoginReq(BaseModel):
 
 
 @router.post("/login")
-def login(req: LoginReq, db: Session = Depends(get_db)):
+def login(req: LoginReq, request: Request = None, db: Session = Depends(get_db)):
+    ip = client_ip(request)
+    wait_seconds = check_login_allowed(_r, req.username, ip)
+    if wait_seconds:
+        logger.warning(
+            "login_blocked",
+            extra={"fields": {"username": req.username, "ip": ip, "retry_after": wait_seconds}},
+        )
+        raise HTTPException(
+            status_code=429,
+            detail=f"登录尝试过于频繁，请 {wait_seconds} 秒后再试",
+            headers={"Retry-After": str(wait_seconds)},
+        )
+
     user = db.scalars(select(User).where(User.username == req.username)).first()
     if not user or not verify_password(req.password, user.password_hash):
+        record_login_failure(_r, req.username, ip)
+        logger.warning("login_failed", extra={"fields": {"username": req.username, "ip": ip}})
         raise HTTPException(status_code=401, detail="用户名或密码错误")
+
+    reset_login_failures(_r, req.username)
 
     # 历史遗留的无盐 SHA-256 哈希，在登录成功后透明升级为新格式
     if needs_rehash(user.password_hash):
