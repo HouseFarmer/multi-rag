@@ -476,11 +476,16 @@ export default function App() {
 
   const sendFeedback = async (eventId: string, feedback: number) => {
     if (!eventId) return;
-    await fetch("/api/qa/feedback", {
+    const r = await fetch("/api/qa/feedback", {
       method: "POST",
       headers: authHeaders(),
       body: JSON.stringify({ event_id: eventId, feedback }),
     });
+    if (!r.ok && r.status !== 401) {
+      // 列表接口失败时静默会让人以为按钮没用，这里明确提示
+      alert("反馈提交失败，请稍后重试");
+      return;
+    }
     updateCurrentMsgs((m) => m.map((msg) => (msg.event_id === eventId ? { ...msg, feedback } : msg)));
   };
 
@@ -646,8 +651,30 @@ export default function App() {
                 )}
                 {m.role === "bot" && m.text && m.event_id && !busy && (
                   <div className="feedback">
-                    <button onClick={() => sendFeedback(m.event_id!, 1)} style={{ color: m.feedback === 1 ? "green" : "#aaa" }} title="有帮助">👍</button>
-                    <button onClick={() => sendFeedback(m.event_id!, -1)} style={{ color: m.feedback === -1 ? "red" : "#aaa" }} title="没帮助">👎</button>
+                    {[
+                      { value: 1, icon: "👍", label: "有帮助", bg: "#e8f5e9" },
+                      { value: -1, icon: "👎", label: "没帮助", bg: "#ffebee" },
+                    ].map((f) => {
+                      const active = m.feedback === f.value;
+                      return (
+                        <button
+                          key={f.value}
+                          onClick={() => sendFeedback(m.event_id!, f.value)}
+                          title={active ? `已标记：${f.label}` : f.label}
+                          aria-pressed={active}
+                          style={{
+                            // emoji 不受 color 影响，只能用透明度/背景表示选中态
+                            opacity: active ? 1 : 0.35,
+                            background: active ? f.bg : "transparent",
+                            border: active ? "1px solid #cfd8dc" : "1px solid transparent",
+                            borderRadius: 6,
+                            padding: "2px 6px",
+                            cursor: "pointer",
+                          }}>
+                          {f.icon}
+                        </button>
+                      );
+                    })}
                   </div>
                 )}
               </div>
