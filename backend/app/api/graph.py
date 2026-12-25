@@ -7,7 +7,8 @@ from ..access import scope_for
 from ..db import get_db
 from ..graph import build_graph
 from ..models import Document
-from .auth import current_user
+from ..permissions import Permission
+from .auth import require_permission
 
 router = APIRouter(prefix="/api/graph", tags=["graph"])
 
@@ -16,7 +17,7 @@ router = APIRouter(prefix="/api/graph", tags=["graph"])
 def graph(
     doc_id: str | None = Query(None),
     db: Session = Depends(get_db),
-    user: dict = Depends(current_user),
+    user: dict = Depends(require_permission(Permission.GRAPH_READ)),
 ):
     """返回知识图谱 nodes/edges（admin 看全部，普通用户只看自己部门+公开）"""
     scope = scope_for(user)

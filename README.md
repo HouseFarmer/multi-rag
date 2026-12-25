@@ -70,7 +70,9 @@ docker compose up -d --build
 | --- | --- |
 | 前端 | http://localhost:5173 |
 | 后端 API 文档 | http://localhost:8000/docs |
-| 健康检查 | http://localhost:8000/health |
+| 存活探针 | http://localhost:8000/health/live |
+| 就绪探针（逐项检查 PG/Redis/Qdrant/ES） | http://localhost:8000/health/ready |
+| Prometheus 指标 | http://localhost:8000/metrics |
 | Elasticsearch | http://localhost:9201 |
 
 种子账号：`admin`（管理员）、`hr`、`finance`、`rd`。
@@ -81,6 +83,37 @@ docker compose up -d --build
 口令以 PBKDF2-HMAC-SHA256（随机盐，600k 次迭代）散列存储，实现见
 `backend/app/security.py`。旧版本遗留的无盐 SHA-256 哈希仍可登录，并会在登录成功后
 自动升级为新格式。
+
+## 权限模型（RBAC）
+
+接口声明自己需要的**权限点**，角色只负责打包权限点（`backend/app/permissions.py`），
+不再散落 `if role == "admin"`。数据可见范围（部门隔离）与权限点是正交的两件事，
+统一由 `backend/app/access.py` 的 `scope_for()` 判定。
+
+| 权限点 | 含义 | admin | editor | viewer |
+| --- | --- | :---: | :---: | :---: |
+| `doc:read` | 文档列表 / 元信息 | ✓ | ✓ | ✓ |
+| `doc:download` | 下载原文（引用高亮预览） | ✓ | ✓ | ✓ |
+| `doc:upload` | 上传文档 | ✓ | ✓ | |
+| `doc:delete` | 删除文档 | ✓ | ✓ | |
+| `dept:read` | 部门列表 | ✓ | | |
+| `dept:assign` | 把文档挂到任意部门 | ✓ | | |
+| `qa:ask` | 提问 | ✓ | ✓ | ✓ |
+| `qa:feedback` | 点赞 / 点踩 | ✓ | ✓ | ✓ |
+| `qa:history` | 自己的问答历史 | ✓ | ✓ | ✓ |
+| `graph:read` | 知识图谱 | ✓ | ✓ | ✓ |
+| `audit:read` | 管理后台（审计 / 健康度） | ✓ | | |
+
+数据范围规则：
+
+- admin：不过滤，可对任意文档操作；上传时可指定归属部门或公开
+- 其他角色：只看 / 只操作 **本部门 + 公开** 文档；上传强制归自己部门（前端传 `dept_id` 会被忽略）
+- 公开文档（`dept_id` 为空）只有 admin 能删，避免部门管理员误删全员可见资料
+- 会话与问答历史按 `user_id` 过滤，属于"自己的数据"，只要求登录（不设权限点）
+
+登录响应与 `GET /api/auth/me` 都会下发 `perms` 字符串数组，前端据此显示入口
+（有 `doc:upload` 才显示上传、有 `audit:read` 才显示管理后台、有 `doc:delete` 才显示删除按钮），
+不再判断 `role === "admin"`。
 
 ## 测试
 

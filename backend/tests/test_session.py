@@ -157,3 +157,41 @@ def test_current_user_accepts_session_inside_window(fake_redis):
     )
 
     assert auth.current_user(authorization=f"Bearer {token}")["role"] == "editor"
+
+
+# ---------- 权限点随会话下发 ----------
+
+def test_login_returns_perms_for_role(fake_redis):
+    user = SimpleNamespace(
+        id=uuid.uuid4(),
+        username="hr",
+        password_hash=hash_password("hr123"),
+        role="editor",
+        dept_id=None,
+    )
+
+    resp = auth.login(auth.LoginReq(username="hr", password="hr123"), db=_FakeDB(user))
+
+    assert "doc:upload" in resp["perms"]
+    # 编辑器没有审计权限，前端据此不显示管理后台
+    assert "audit:read" not in resp["perms"]
+
+
+def test_current_user_injects_perms_from_role(fake_redis):
+    """老会话里没有 perms 字段，也要能拿到按角色算出来的权限点"""
+    token = "tok-perms"
+    _put_session(fake_redis, token, _session(issued_at=int(time.time())))
+
+    user = auth.current_user(authorization=f"Bearer {token}")
+
+    assert user["perms"] == auth.permission_values("editor")
+
+
+def test_me_returns_current_user_with_perms(fake_redis):
+    token = "tok-me"
+    _put_session(fake_redis, token, _session(issued_at=int(time.time())))
+
+    me = auth.me(user=auth.current_user(authorization=f"Bearer {token}"))
+
+    assert me["username"] == "hr"
+    assert "doc:read" in me["perms"]

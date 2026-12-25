@@ -12,8 +12,9 @@ from ..db import get_db
 from ..embedding import embed_query
 from ..llm import answer_stream
 from ..models import Chunk, Document, QAEvent
+from ..permissions import Permission
 from ..retrieval import hybrid_retrieve
-from .auth import current_user
+from .auth import require_permission
 
 router = APIRouter(prefix="/api/qa", tags=["qa"])
 
@@ -24,7 +25,11 @@ class AskReq(BaseModel):
 
 
 @router.post("/ask")
-def ask(req: AskReq, user: dict = Depends(current_user), db: Session = Depends(get_db)):
+def ask(
+    req: AskReq,
+    user: dict = Depends(require_permission(Permission.QA_ASK)),
+    db: Session = Depends(get_db),
+):
     # 权限隔离：可见范围只由登录用户决定；拿不到部门时只检索公开文档（fail-closed）
     scope = scope_for(user)
 
@@ -100,7 +105,11 @@ class FeedbackReq(BaseModel):
 
 
 @router.post("/feedback")
-def feedback(req: FeedbackReq, db: Session = Depends(get_db), user: dict = Depends(current_user)):
+def feedback(
+    req: FeedbackReq,
+    db: Session = Depends(get_db),
+    user: dict = Depends(require_permission(Permission.QA_FEEDBACK)),
+):
     event = db.get(QAEvent, req.event_id)
     if not event:
         return {"error": "not found"}
@@ -112,7 +121,11 @@ def feedback(req: FeedbackReq, db: Session = Depends(get_db), user: dict = Depen
 
 
 @router.get("/history")
-def history(limit: int = 50, db: Session = Depends(get_db), user: dict = Depends(current_user)):
+def history(
+    limit: int = 50,
+    db: Session = Depends(get_db),
+    user: dict = Depends(require_permission(Permission.QA_HISTORY)),
+):
     """返回当前用户最近的问答记录（含答案与引用），用于刷新后恢复对话"""
     rows = db.scalars(
         select(QAEvent)

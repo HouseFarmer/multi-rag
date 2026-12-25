@@ -309,6 +309,25 @@ export default function App() {
 
   const current = convs.find((c) => c.id === currentId);
   const msgs = current?.msgs ?? [];
+  // 权限点由后端下发（登录响应与 /api/auth/me 同一套值），前端只按能力显示入口，
+  // 不再自己判断 role === "admin"；老会话没有 perms 时按"只读"处理（不显示任何管理入口）
+  const can = (perm: string) => Array.isArray(user?.perms) && user.perms.includes(perm);
+
+  // 刷新页面后沿用的登录态可能是旧版本（没有 perms），拉一次 /api/auth/me 校准权限点；
+  // 管理员改了角色也能在下一次刷新时生效，不必重新登录
+  useEffect(() => {
+    if (!user?.token) return;
+    fetch("/api/auth/me", { headers: { Authorization: `Bearer ${user.token}` } })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((me) => {
+        if (!me) return;
+        const next = { ...user, ...me };
+        sessionStorage.setItem(SS_USER, JSON.stringify(next));
+        setUser(next);
+      })
+      .catch(() => {});
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [user?.token]);
 
   // 会话现在存后端 PG 表（多设备同步），localStorage 仅作离线缓存
   useEffect(() => {
@@ -384,7 +403,10 @@ export default function App() {
   const deleteDoc = async (docId: string, filename: string) => {
     if (!window.confirm(`确定删除「${filename}」吗？将同时删除其向量索引。`)) return;
     const r = await fetch(`/api/documents/${docId}`, { method: "DELETE", headers: { Authorization: `Bearer ${user.token}` } });
-    if (r.ok) loadDocs();
+    if (r.ok) { loadDocs(); return; }
+    // 403 可能是"公开文档仅管理员可删除"或"只能删本部门"，把后端原因直接告知
+    const body = await r.json().catch(() => null);
+    alert(body?.detail ? `删除失败：${body.detail}` : "删除失败，请稍后重试");
   };
 
   const ask = async () => {
@@ -490,8 +512,8 @@ export default function App() {
   };
 
   const upload = async (f: File) => {
-    // admin 从下拉框选部门；非 admin 自动归自己部门
-    const deptId = user.role === "admin" ? uploadDept : null;
+    // 有 dept:assign 权限（admin）可从下拉框选部门；其余角色由后端强制归到自己部门
+    const deptId = can("dept:assign") ? uploadDept : null;
     const fd = new FormData();
     fd.append("file", f);
     if (deptId) fd.append("dept_id", deptId);
@@ -544,11 +566,13 @@ export default function App() {
         </div>
         <button onClick={() => setView("chat")}>💬 问答</button>
         <button onClick={() => setView("graph")}>🕸 知识图谱</button>
-        {user.role === "admin" && (
+        {can("audit:read") && (
           <button onClick={() => setView("admin")}>📊 管理后台</button>
         )}
-        <button onClick={() => fileRef.current?.click()}>📄 上传文档</button>
-        {user.role === "admin" && (
+        {can("doc:upload") && (
+          <button onClick={() => fileRef.current?.click()}>📄 上传文档</button>
+        )}
+        {can("dept:assign") && (
           <select
             value={uploadDept}
             onChange={(e) => setUploadDept(e.target.value)}
@@ -594,7 +618,7 @@ export default function App() {
                 {d.filename} · {STATUS_MAP[d.status] || d.status}
                 {d.status === "ready" && d.chunk_count > 0 && <span style={{ color: "#999" }}>({d.chunk_count}块)</span>}
               </span>
-              {user.role === "admin" && (
+              {can("doc:delete") && (
                 <button onClick={() => deleteDoc(d.doc_id, d.filename)}
                   style={{ background: "none", border: "none", color: "#e57373", cursor: "pointer", fontSize: 14, padding: 0 }} title="删除">✕</button>
               )}
