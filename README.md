@@ -151,22 +151,26 @@ docker compose up -d --build
 
 ```bash
 git clone <repo> && cd multi-rag
-cp .env.production.example .env
+cp .env.production.example .env.production
 # 逐项替换占位符；三个密钥建议用 openssl rand -hex 32 生成
 # APP_SECRET / POSTGRES_PASSWORD / METRICS_TOKEN
 # 必改：SEED_*_PASSWORD、LLM_API_KEY、EMBED_API_KEY、CORS_ORIGINS=http://<公网IP>
 ```
 
+> 生产栈读取 `.env.production`（不读开发用的 `.env`），两者的口令与密钥互不影响；
+> 想换文件名时用 `APP_ENV_FILE=xxx.env` 覆盖。
+
 ### 2. 构建并启动
 
 ```bash
-docker compose -f docker-compose.prod.yml up -d --build
-docker compose -f docker-compose.prod.yml ps      # 等 health 变 healthy
+docker compose --env-file .env.production -f docker-compose.prod.yml up -d --build
+docker compose --env-file .env.production -f docker-compose.prod.yml ps   # 等 health 变 healthy
 ```
 
-> worker 需要 docling 模型。若新机器上镜像里没有模型缓存，把 `.env` 的
-> `HF_HUB_OFFLINE` / `TRANSFORMERS_OFFLINE` 改为 `0`，或在开发机上先构建好的
-> `multirag-worker:with-models` 镜像导入（`docker save | docker load`）。
+> worker 需要 docling 模型。生产 compose 把 HuggingFace 缓存挂到 `./data/hf-cache`
+> （容器内 `HF_HOME=/data/hf-cache`），所以镜像重建不会丢模型；
+> 若新机器该目录为空，把 `.env.production` 的 `HF_HUB_OFFLINE` / `TRANSFORMERS_OFFLINE`
+> 改为 `0` 让 worker 启动时下载，或从已有环境 `docker save | docker load` 带模型镜像。
 
 ### 3. 冒烟检查
 
@@ -190,9 +194,9 @@ BASE_URL=http://<公网IP> ADMIN_PASSWORD=<SEED_ADMIN_PASSWORD> ./scripts/smoke.
 
 ```bash
 # 发版
-git pull && docker compose -f docker-compose.prod.yml up -d --build
+git pull && docker compose --env-file .env.production -f docker-compose.prod.yml up -d --build
 # 回滚（数据卷不受影响）
-git checkout <上一个提交> && docker compose -f docker-compose.prod.yml up -d --build
+git checkout <上一个提交> && docker compose --env-file .env.production -f docker-compose.prod.yml up -d --build
 ```
 
 ### 内存不够时（2C2G 小机器）
@@ -206,15 +210,16 @@ sudo mkswap /swapfile && sudo swapon /swapfile
 echo '/swapfile none swap sw 0 0' | sudo tee -a /etc/fstab
 
 # 2) 用瘦身配置启动：ES heap 256m、Celery 单并发、各服务 mem_limit 下调
-docker compose -f docker-compose.prod.yml -f docker-compose.small.yml up -d --build
+docker compose --env-file .env.production -f docker-compose.prod.yml -f docker-compose.small.yml up -d --build
 ```
 
 代价：ES 检索变慢、同一时间只能解析一个文档、扫描件/大 PDF 仍可能失败
-（`.env` 里应设 `PARSER_BACKEND=light`）。内存额度可用 `PG_MEM` / `ES_MEM` / `WORKER_MEM` 等变量微调。
+（`.env.production` 里应设 `PARSER_BACKEND=light`）。内存额度可用 `PG_MEM` / `ES_MEM` / `WORKER_MEM` 等变量微调。
 
 ### 上线前必须知道的限制
 
-- **暂无 HTTPS**：只开 80。有域名后加 443 server 块并挂证书、80 跳转 443，同时把 `CORS_ORIGINS` 换成域名
+- **端口默认 8080**：80 常被同机其他服务占用（例如已有 RAGFlow），用 `HTTP_PORT=80` 可改回
+- **暂无 HTTPS**：只有 HTTP。有域名后加 443 server 块并挂证书、80 跳转 443，同时把 `CORS_ORIGINS` 换成域名
 - **API 单 worker**（`WEB_CONCURRENCY=1`）：`prometheus_client` 默认 registry 是进程内的，多 worker 会让指标分散；要扩并发需先启用 multiprocess 模式
 - **ES 关闭了鉴权**：只依赖「不映射端口」这一层隔离，不要把 9200 暴露到公网
 - **没有监控抓取**：Prometheus 抓 `http://<IP>/metrics`；设了 `METRICS_TOKEN` 需带 `Authorization: Bearer`

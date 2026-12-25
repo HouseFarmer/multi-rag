@@ -9,16 +9,17 @@ set -euo pipefail
 
 cd "$(dirname "$0")/.."
 
-if [ ! -f .env ]; then
-  echo "缺少 .env，请先按 .env.production.example 配置" >&2
+ENV_FILE="${ENV_FILE:-.env.production}"
+if [ ! -f "$ENV_FILE" ]; then
+  echo "缺少 $ENV_FILE，请先按 .env.production.example 配置" >&2
   exit 1
 fi
 # 读取 POSTGRES_USER / POSTGRES_DB
 set -a
-. ./.env
+. "./$ENV_FILE"
 set +a
 
-COMPOSE="docker compose -f docker-compose.prod.yml"
+COMPOSE="docker compose --env-file $ENV_FILE -f docker-compose.prod.yml"
 BACKUP_DIR="${BACKUP_DIR:-./backups}"
 STAMP="$(date +%Y%m%d-%H%M%S)"
 mkdir -p "$BACKUP_DIR"
