@@ -465,6 +465,13 @@ export default function App() {
           if (!data) continue;
           if (event === "sources") {
             sources = JSON.parse(data);
+          } else if (event === "error") {
+            // 后端在 LLM 失败时发 error 事件，避免前端只看到连接断掉
+            try {
+              const j = JSON.parse(data);
+              if (j.event_id) eventId = j.event_id;
+              botText = botText || `⚠️ ${j.message || "生成失败，请稍后重试"}`;
+            } catch {}
           } else if (event === "done") {
             try {
               const j = JSON.parse(data);

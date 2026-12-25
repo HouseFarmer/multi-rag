@@ -38,6 +38,11 @@ class Settings(BaseSettings):
     llm_base_url: str = "https://api.deepseek.com/v1"
     llm_api_key: str = ""
     llm_model: str = "deepseek-chat"
+    # 超时与重试：LLM 不可用时必须快速失败，不能把 SSE 连接挂死
+    llm_timeout: float = 60.0
+    llm_max_retries: int = 2
+    # 单次请求的参考资料字符上限，避免长文档把 token 成本顶穿
+    llm_max_context_chars: int = 12000
 
     # Embedding
     embed_base_url: str = "https://api.openai.com/v1"
@@ -45,6 +50,8 @@ class Settings(BaseSettings):
     embed_model: str = "text-embedding-3-small"
     embed_dim: int = 1536
     embed_batch_size: int = 64      # 每次 embedding 请求的最大文本数
+    embed_timeout: float = 30.0
+    embed_max_retries: int = 2
 
     # 检索
     chunk_size: int = 600

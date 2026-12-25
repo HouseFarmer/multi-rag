@@ -12,6 +12,7 @@ from ..db import get_db
 from ..embedding import embed_query
 from ..llm import answer_stream
 from ..models import Chunk, Document, QAEvent
+from ..observability import logger
 from ..permissions import Permission
 from ..retrieval import hybrid_retrieve
 from .auth import require_permission
@@ -80,23 +81,55 @@ def ask(
     db.refresh(event)
 
     # 4. SSE 流式生成
-    def gen():
-        # 先下发 sources 事件，前端立刻展示引用卡片
-        yield f"event: sources\ndata: {json.dumps(sources, ensure_ascii=False)}\n\n"
+    return StreamingResponse(
+        _sse_answer(req.question, candidates, sources, event, overall_conf, db),
+        media_type="text/event-stream",
+    )
 
-        answer_parts = []
-        for token in answer_stream(req.question, candidates):
-            answer_parts.append(token)
-            yield f"data: {json.dumps({'token': token}, ensure_ascii=False)}\n\n"
 
-        # 结束事件：回填答案 + 审计 id
-        full = "".join(answer_parts)
-        event.answer = full
+def _persist_answer(db: Session, event: QAEvent, text: str) -> None:
+    """把答案回填到审计记录；失败只记日志，不影响已经流出去的响应"""
+    try:
+        event.answer = text or None
         db.add(event)
         db.commit()
-        yield f"event: done\ndata: {json.dumps({'event_id': str(event.id), 'confidence': overall_conf}, ensure_ascii=False)}\n\n"
+    except Exception as exc:  # noqa: BLE001
+        logger.error(
+            "qa_answer_persist_failed",
+            exc_info=exc,
+            extra={"fields": {"event_id": str(event.id)}},
+        )
 
-    return StreamingResponse(gen(), media_type="text/event-stream")
+
+def _sse_answer(question: str, candidates: list[dict], sources: list[dict], event, overall_conf: float, db: Session):
+    """SSE 生成器：sources -> 逐 token -> error/done。
+
+    LLM 失败时不能直接断流（前端只会看到"连接断开"），要发一个 error 事件，
+    并把已生成的部分回填，避免审计里留下空白问答。
+    """
+    yield f"event: sources\ndata: {json.dumps(sources, ensure_ascii=False)}\n\n"
+
+    parts: list[str] = []
+    failed = False
+    try:
+        for token in answer_stream(question, candidates):
+            parts.append(token)
+            yield f"data: {json.dumps({'token': token}, ensure_ascii=False)}\n\n"
+    except Exception as exc:  # noqa: BLE001
+        failed = True
+        logger.error(
+            "qa_stream_failed",
+            exc_info=exc,
+            extra={"fields": {"event_id": str(event.id)}},
+        )
+        payload = {"message": "生成回答时出错，请稍后重试", "event_id": str(event.id)}
+        yield f"event: error\ndata: {json.dumps(payload, ensure_ascii=False)}\n\n"
+    finally:
+        _persist_answer(db, event, "".join(parts))
+
+    if not failed:
+        payload = {"event_id": str(event.id), "confidence": overall_conf}
+        yield f"event: done\ndata: {json.dumps(payload, ensure_ascii=False)}\n\n"
 
 
 class FeedbackReq(BaseModel):
