@@ -1,0 +1,44 @@
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(env_file=".env", extra="ignore")
+
+    # 应用
+    app_secret: str = "dev-secret"
+    cors_origins: str = "http://localhost:5173"
+    upload_dir: str = "/data/uploads"
+
+    # 数据库 / 中间件
+    database_url: str = "postgresql+psycopg://multirag:multirag@postgres:5432/multirag"
+    redis_url: str = "redis://redis:6379/0"
+    qdrant_url: str = "http://qdrant:6333"
+    es_url: str = "http://elasticsearch:9200"
+
+    # LLM
+    llm_base_url: str = "https://api.deepseek.com/v1"
+    llm_api_key: str = ""
+    llm_model: str = "deepseek-chat"
+
+    # Embedding
+    embed_base_url: str = "https://api.openai.com/v1"
+    embed_api_key: str = ""
+    embed_model: str = "text-embedding-3-small"
+    embed_dim: int = 1536
+
+    # 检索
+    chunk_size: int = 600
+    chunk_overlap: int = 100
+    top_k_vector: int = 20
+    top_k_bm25: int = 20
+    top_n_rerank: int = 8
+
+    # 解析后端：light / mineru / docling
+    parser_backend: str = "light"
+
+    @property
+    def cors_origins_list(self) -> list[str]:
+        return [o.strip() for o in self.cors_origins.split(",") if o.strip()]
+
+
+settings = Settings()

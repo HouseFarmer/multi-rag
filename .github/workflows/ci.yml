@@ -1,0 +1,54 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  backend:
+    name: 后端冒烟测试
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      # 只装导入链所需的依赖。docling 会带入 torch（数 GB），
+      # 冒烟测试不需要解析后端，故不装完整 requirements.txt。
+      - name: 安装依赖
+        working-directory: backend
+        run: |
+          python -m pip install --upgrade pip
+          pip install \
+            fastapi==0.115.6 \
+            python-multipart==0.0.20 \
+            pydantic==2.10.4 \
+            "pydantic-settings>=2.6,<3" \
+            sqlalchemy==2.0.36 \
+            "psycopg[binary]==3.2.3" \
+            celery==5.5.1 \
+            redis==6.4.0 \
+            qdrant-client==1.12.2 \
+            elasticsearch==8.11.1 \
+            openai==1.57.4 \
+            httpx==0.28.1 \
+            -r requirements-dev.txt
+      - name: 运行 pytest
+        working-directory: backend
+        run: pytest -q
+
+  frontend:
+    name: 前端构建
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+      - name: 安装依赖
+        working-directory: frontend
+        run: npm ci
+      - name: 类型检查 + 构建
+        working-directory: frontend
+        run: npm run build

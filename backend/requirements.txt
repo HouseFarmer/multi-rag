@@ -1,0 +1,45 @@
+# Web 框架
+fastapi==0.115.6
+uvicorn[standard]==0.34.0
+python-multipart==0.0.20
+
+# 配置 & 校验
+pydantic==2.10.4
+# pydantic-settings 由 docling 带入（2.16.4），不再单独锁定
+python-dotenv==1.0.1
+
+# 数据库
+sqlalchemy==2.0.36
+psycopg[binary]==3.2.3          # 避免 psycopg2-binary 源码编译
+alembic==1.14.0
+
+# 异步队列
+celery==5.5.1
+redis[hiredis]==6.4.0
+
+# 向量库 / 搜索引擎
+qdrant-client==1.12.2
+elasticsearch==8.11.1
+
+# LLM / Embedding（OpenAI 兼容接口）
+openai==1.57.4
+httpx==0.28.1
+
+# 文档解析（轻量版，可后续替换为 MinerU/Docling）
+pypdf==5.1.0
+pdfplumber==0.11.4
+# python-docx 由 docling 带入（1.2.0），不再单独锁定
+openpyxl==3.1.5
+python-pptx==1.0.2
+
+# 工具
+tenacity==9.0.0
+
+# ====================================================================
+# 解析后端依赖（按 .env 的 PARSER_BACKEND 选择）：
+#   light   : 用上面已装的 pypdf/pdfplumber/python-docx/openpyxl/python-pptx
+#   docling : 启用下面这行（版面分析 + 表格结构 + OCR）
+#   mineru  : 启用 magic-pdf（更大，含 torch GPU 依赖）
+# ====================================================================
+docling==2.159.1
+# magic-pdf[full]==1.0.0   # MinerU

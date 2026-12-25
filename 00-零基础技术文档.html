@@ -1,0 +1,519 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>从零看懂 · 多模态 RAG 企业知识库问答系统</title>
+<style>
+  :root{
+    --bg:#f6f8fc; --surface:#ffffff; --ink:#1f2937; --muted:#64748b;
+    --line:#e5eaf3; --blue:#2563eb; --blue-soft:#eef4ff; --teal:#0d9488;
+    --teal-soft:#e6f7f4; --amber:#d97706; --amber-soft:#fef6e7;
+    --purple:#7c3aed; --purple-soft:#f3eeff; --red:#dc2626; --red-soft:#fef0f0;
+    --radius:14px; --shadow:0 2px 10px rgba(30,41,59,.05);
+  }
+  *{box-sizing:border-box}
+  html{scroll-behavior:smooth}
+  body{margin:0;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;
+    background:var(--bg);color:var(--ink);font-size:15px;line-height:1.85}
+  .layout{display:flex;max-width:1360px;margin:0 auto}
+  /* 侧栏目录 */
+  .toc{width:250px;flex-shrink:0;position:sticky;top:0;height:100vh;overflow-y:auto;
+    padding:28px 18px;border-right:1px solid var(--line);background:var(--surface)}
+  .toc .brand{font-size:12px;color:var(--muted);letter-spacing:.5px;margin-bottom:6px}
+  .toc h1{font-size:16px;line-height:1.4;margin:0 0 22px;color:var(--ink)}
+  .toc a{display:block;padding:7px 10px;border-radius:8px;color:var(--muted);text-decoration:none;
+    font-size:13.5px;margin-bottom:2px;transition:.15s}
+  .toc a:hover{background:var(--blue-soft);color:var(--blue)}
+  .toc a.active{background:var(--blue-soft);color:var(--blue);font-weight:600}
+  .toc .sub{padding-left:22px;font-size:12.5px}
+  /* 正文 */
+  .doc{flex:1;min-width:0;padding:0 46px 90px}
+  .hero{padding:56px 0 38px;border-bottom:1px solid var(--line);margin-bottom:44px}
+  .hero .tag{display:inline-block;background:var(--blue-soft);color:var(--blue);font-size:12px;font-weight:600;
+    padding:4px 12px;border-radius:20px;margin-bottom:16px}
+  .hero h1{font-size:34px;line-height:1.3;margin:0 0 14px;letter-spacing:-.5px}
+  .hero p{font-size:16px;color:var(--muted);margin:0;max-width:760px}
+  .hero .meta{margin-top:20px;display:flex;gap:10px;flex-wrap:wrap}
+  .hero .meta span{font-size:12.5px;background:var(--surface);border:1px solid var(--line);
+    padding:5px 12px;border-radius:8px;color:var(--muted)}
+  section{margin-bottom:56px;scroll-margin-top:20px}
+  h2{font-size:24px;margin:0 0 18px;letter-spacing:-.3px;display:flex;align-items:center;gap:12px}
+  .num{display:inline-flex;align-items:center;justify-content:center;width:34px;height:34px;border-radius:10px;
+    background:var(--blue);color:#fff;font-size:15px;font-weight:700;flex-shrink:0}
+  h3{font-size:17px;margin:30px 0 10px;color:var(--ink)}
+  p{margin:0 0 14px}
+  .lead{color:var(--muted);font-size:15px;margin-bottom:20px}
+  /* 比喻卡 */
+  .callout{border-radius:var(--radius);padding:16px 20px;margin:16px 0;border:1px solid;box-shadow:var(--shadow)}
+  .callout .ct{font-weight:700;font-size:13.5px;margin-bottom:6px;display:flex;align-items:center;gap:8px}
+  .callout p{margin:0;font-size:14px}
+  .c-blue{background:var(--blue-soft);border-color:#cfe0ff}.c-blue .ct{color:var(--blue)}
+  .c-amber{background:var(--amber-soft);border-color:#f5dfb8}.c-amber .ct{color:var(--amber)}
+  .c-teal{background:var(--teal-soft);border-color:#bfe9e1}.c-teal .ct{color:var(--teal)}
+  .c-purple{background:var(--purple-soft);border-color:#dfd2ff}.c-purple .ct{color:var(--purple)}
+  .c-red{background:var(--red-soft);border-color:#f6cccc}.c-red .ct{color:var(--red)}
+  /* 表格 */
+  table{width:100%;border-collapse:collapse;background:var(--surface);border-radius:var(--radius);
+    overflow:hidden;box-shadow:var(--shadow);margin:16px 0;font-size:14px}
+  th,td{text-align:left;padding:11px 14px;border-bottom:1px solid var(--line)}
+  th{background:#f1f5fb;font-size:12.5px;color:var(--muted);font-weight:600;letter-spacing:.3px}
+  tr:last-child td{border-bottom:none}
+  td code{background:#f1f5f9;padding:1px 6px;border-radius:5px;font-size:12.5px;color:#0f172a}
+  /* 图容器 */
+  .figure{background:var(--surface);border:1px solid var(--line);border-radius:var(--radius);
+    padding:22px 24px;box-shadow:var(--shadow);margin:18px 0}
+  .figure .cap{font-size:12.5px;color:var(--muted);text-align:center;margin-top:12px}
+  .figure svg{width:100%;height:auto;display:block}
+  /* 流程步骤块 */
+  .steps{display:flex;flex-direction:column;gap:0;margin:18px 0}
+  .step{display:flex;gap:16px;position:relative;padding-bottom:20px}
+  .step:not(:last-child)::before{content:"";position:absolute;left:17px;top:36px;bottom:0;width:2px;background:var(--line)}
+  .step .dot{width:36px;height:36px;border-radius:50%;background:var(--blue-soft);color:var(--blue);
+    display:flex;align-items:center;justify-content:center;font-weight:700;flex-shrink:0;border:2px solid #cfe0ff;z-index:1}
+  .step .body{padding-top:4px}
+  .step .body b{display:block;font-size:15px;margin-bottom:3px}
+  .step .body span{color:var(--muted);font-size:14px}
+  /* 路线卡片 */
+  .days{display:grid;grid-template-columns:repeat(2,1fr);gap:14px;margin:18px 0}
+  .day{background:var(--surface);border:1px solid var(--line);border-radius:var(--radius);padding:18px 20px;box-shadow:var(--shadow)}
+  .day .dh{font-weight:700;color:var(--blue);font-size:14px;margin-bottom:8px}
+  .day ul{margin:0;padding-left:18px;font-size:13.5px;color:var(--muted)}
+  .day li{margin-bottom:5px}
+  /* FAQ */
+  details{background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:13px 18px;
+    margin-bottom:10px;box-shadow:var(--shadow)}
+  details summary{cursor:pointer;font-weight:600;font-size:14.5px;list-style:none;display:flex;justify-content:space-between;align-items:center}
+  details summary::-webkit-details-marker{display:none}
+  details summary::after{content:"+";color:var(--blue);font-size:20px;font-weight:400}
+  details[open] summary::after{content:"−"}
+  details p{margin:10px 0 0;color:var(--muted);font-size:14px}
+  .kbd{background:#eef2f7;border:1px solid #d7dfe9;border-bottom-width:2px;border-radius:5px;
+    padding:1px 6px;font-family:ui-monospace,Consolas,monospace;font-size:12.5px;color:#334155}
+  .footer{border-top:1px solid var(--line);padding-top:24px;color:var(--muted);font-size:13px}
+  @media(max-width:960px){.toc{display:none}.doc{padding:0 22px 60px}.days{grid-template-columns:1fr}.hero h1{font-size:26px}}
+</style>
+</head>
+<body>
+<div class="layout">
+<aside class="toc">
+  <div class="brand">零基础技术文档</div>
+  <h1>多模态 RAG<br/>企业知识库问答系统</h1>
+  <a href="#c0">第 0 章 · 解决什么问题</a>
+  <a href="#c1">第 1 章 · RAG 是什么</a>
+  <a href="#c2">第 2 章 · 两张图看流程</a>
+  <a href="#c3" class="sub">2.1 入库流程</a>
+  <a href="#c3b" class="sub">2.2 问答流程</a>
+  <a href="#c4">第 3 章 · 核心概念拆解</a>
+  <a href="#s31" class="sub">3.1 多模态解析</a>
+  <a href="#s32" class="sub">3.2 分块</a>
+  <a href="#s33" class="sub">3.3 嵌入与向量</a>
+  <a href="#s34" class="sub">3.4 向量 vs BM25</a>
+  <a href="#s35" class="sub">3.5 知识图谱</a>
+  <a href="#s36" class="sub">3.6 RRF 融合</a>
+  <a href="#s37" class="sub">3.7 重排</a>
+  <a href="#s38" class="sub">3.8 生成与引用溯源</a>
+  <a href="#s39" class="sub">3.9 权限隔离</a>
+  <a href="#s310" class="sub">3.10 反馈与健康度</a>
+  <a href="#c5">第 4 章 · 技术栈说人话</a>
+  <a href="#c6">第 5 章 · 为什么做两套</a>
+  <a href="#c7">第 6 章 · 动手路线</a>
+  <a href="#c8">第 7 章 · 术语表与 FAQ</a>
+</aside>
+
+<main class="doc">
+<div class="hero">
+  <span class="tag">写给零基础的你 · 无需编程背景</span>
+  <h1>从零看懂：多模态 RAG<br/>企业知识库问答系统</h1>
+  <p>这份文档用生活化的比喻，把这个项目「是什么、为什么、怎么跑起来、每个技术名词到底在干嘛」讲清楚。读完它，你就能向别人解释这套系统。</p>
+  <div class="meta"><span>7 个章节</span><span>配流程图与比喻</span><span>附术语速查表</span><span>约 15 分钟读完</span></div>
+</div>
+
+<!-- 第0章 -->
+<section id="c0">
+  <h2><span class="num">0</span>这个系统到底在解决什么问题</h2>
+  <p class="lead">先别急着记名词，先弄明白它为什么存在。</p>
+  <p>想象一家有几千名员工的公司：报销规定、考勤制度、技术文档、财务报表……散落在几百个文件里，格式五花八门（PDF、Word、Excel、PPT、扫描件、截图）。员工每天都在问：</p>
+  <div class="callout c-blue"><div class="ct">三个真实场景</div>
+    <p>"出差住酒店，一线城市一晚最多能报多少钱？"　·　"年假有多少天，要提前几天申请？"　·　"生产环境发版有什么规定？"</p>
+  </div>
+  <p>过去只能翻文件、问同事、翻聊天记录，慢而且容易找错。那能不能直接问一个 AI？不行，因为普通聊天 AI 有两个致命问题：</p>
+  <div class="callout c-red"><div class="ct">普通 AI 的两个硬伤</div>
+    <p><b>① 它不知道公司资料</b>——制度是私有信息，公开大模型没学过。<br/>
+    <b>② 它会「一本正经地胡说八道」</b>——这叫「幻觉」，对报销、财务这种严肃场景完全不能接受。</p>
+  </div>
+  <p>所以我们需要的系统，必须同时做到三件事：</p>
+  <table>
+    <tr><th>目标</th><th>说人话</th></tr>
+    <tr><td><b>读得懂公司资料</b></td><td>把各种格式的文件都收进来，理解里面的内容</td></tr>
+    <tr><td><b>回答有出处、不瞎编</b></td><td>每说一句都告诉你「这话出自哪份文件第几页」</td></tr>
+    <tr><td><b>不越权泄密</b></td><td>财务的人只能查财务和公开文件，看不到研发机密</td></tr>
+  </table>
+  <p>这套系统就叫 <b>「多模态 RAG 企业知识库问答系统」</b>。拆开看：<b>多模态</b>＝不只会读纯文字，还会读版面/表格/图片/公式/扫描件；<b>RAG</b>＝让 AI「先查资料再回答」；<b>企业知识库</b>＝集中管理公司文档；<b>问答系统</b>＝像聊天一样提问，得到带出处的答案。</p>
+</section>
+
+<!-- 第1章 -->
+<section id="c1">
+  <h2><span class="num">1</span>RAG 是什么：开卷考试</h2>
+  <p class="lead">理解 RAG，只需要一个比喻。</p>
+  <div class="figure">
+    <svg viewBox="0 0 680 190" role="img" xmlns="http://www.w3.org/2000/svg">
+      <title>闭卷考试与开卷考试对比</title>
+      <defs><marker id="arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M2 1L8 5L2 9" fill="none" stroke="context-stroke" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></marker></defs>
+      <rect x="30" y="20" width="285" height="150" rx="14" fill="#fef0f0" stroke="#f6cccc" stroke-width="1"/>
+      <text x="172" y="48" text-anchor="middle" font-size="15" font-weight="700" fill="#dc2626">普通大模型 = 闭卷考试</text>
+      <text x="172" y="80" text-anchor="middle" font-size="13" fill="#7f1d1d">知识全「背」在参数里，不能翻书</text>
+      <text x="172" y="108" text-anchor="middle" font-size="13" fill="#7f1d1d">没背过的公司制度 → 只能靠猜</text>
+      <rect x="80" y="126" width="185" height="30" rx="8" fill="#fff" stroke="#f6cccc"/>
+      <text x="172" y="145" text-anchor="middle" font-size="12.5" font-weight="600" fill="#dc2626">结果：容易编造（幻觉）</text>
+      <rect x="365" y="20" width="285" height="150" rx="14" fill="#e6f7f4" stroke="#bfe9e1" stroke-width="1"/>
+      <text x="507" y="48" text-anchor="middle" font-size="15" font-weight="700" fill="#0d9488">RAG = 开卷考试</text>
+      <text x="507" y="80" text-anchor="middle" font-size="13" fill="#115e59">先翻资料，把相关那页摊在桌上</text>
+      <text x="507" y="108" text-anchor="middle" font-size="13" fill="#115e59">照着资料作答，并标注「见第 X 页」</text>
+      <rect x="415" y="126" width="185" height="30" rx="8" fill="#fff" stroke="#bfe9e1"/>
+      <text x="507" y="145" text-anchor="middle" font-size="12.5" font-weight="600" fill="#0d9488">结果：准确、可溯源</text>
+    </svg>
+    <div class="cap">图 1 · 普通大模型与 RAG 的本质区别</div>
+  </div>
+  <p>RAG 全称 <b>Retrieval-Augmented Generation（检索增强生成）</b>，三步：</p>
+  <div class="callout c-blue"><div class="ct">检索 → 增强 → 生成</div>
+    <p><b>检索</b>：先去资料里找相关内容　→　<b>增强</b>：把找到的资料塞给 AI　→　<b>生成</b>：AI 照着资料写答案</p>
+  </div>
+  <h3>为什么企业更爱 RAG，而不是「把资料喂给模型重新训练」？</h3>
+  <table>
+    <tr><th>对比</th><th>重新训练 / 微调</th><th>RAG（本项目）</th></tr>
+    <tr><td>知识更新</td><td>改了制度要重新训练，慢且贵</td><td>上传新文件，几分钟生效</td></tr>
+    <tr><td>答案出处</td><td>说不清哪句来自哪</td><td>每句都能标出具体文件与页码</td></tr>
+    <tr><td>权限控制</td><td>很难做到「这个人只能看这些」</td><td>查资料时就按部门过滤</td></tr>
+    <tr><td>成本</td><td>需要 GPU 训练</td><td>不需要训练模型</td></tr>
+  </table>
+  <p>一句话：<b>RAG 让 AI 从「靠记忆猜」变成「查资料答」，所以更准、更可追溯、更好管。</b></p>
+</section>
+
+<!-- 第2章 -->
+<section id="c2">
+  <h2><span class="num">2</span>两张图看懂整体流程</h2>
+  <p class="lead">整个系统只有两条主线：<b>把书放进书架（入库）</b> 和 <b>从书架找书作答（问答）</b>。看懂这两张图，就看懂了 80%。</p>
+
+  <h3 id="c3">2.1 入库流程：把文档变成「可查的知识」</h3>
+  <div class="figure">
+    <svg viewBox="0 0 680 250" role="img" xmlns="http://www.w3.org/2000/svg">
+      <title>入库流程</title>
+      <defs><marker id="arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M2 1L8 5L2 9" fill="none" stroke="context-stroke" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></marker></defs>
+      <g>
+        <rect x="40" y="30" width="180" height="52" rx="10" fill="#eef4ff" stroke="#2563eb" stroke-width="1"/>
+        <text x="130" y="51" text-anchor="middle" font-size="13.5" font-weight="700" fill="#1e40af">① 上传文件</text>
+        <text x="130" y="70" text-anchor="middle" font-size="11.5" fill="#3b82f6">PDF/Word/Excel/PPT/图片</text>
+      </g>
+      <line x1="220" y1="56" x2="258" y2="56" stroke="#94a3b8" stroke-width="1.5" marker-end="url(#arrow)"/>
+      <g>
+        <rect x="260" y="30" width="180" height="52" rx="10" fill="#eef4ff" stroke="#2563eb" stroke-width="1"/>
+        <text x="350" y="51" text-anchor="middle" font-size="13.5" font-weight="700" fill="#1e40af">② 解析读懂</text>
+        <text x="350" y="70" text-anchor="middle" font-size="11.5" fill="#3b82f6">文字/表格/图片+位置</text>
+      </g>
+      <line x1="440" y1="56" x2="478" y2="56" stroke="#94a3b8" stroke-width="1.5" marker-end="url(#arrow)"/>
+      <g>
+        <rect x="480" y="30" width="160" height="52" rx="10" fill="#eef4ff" stroke="#2563eb" stroke-width="1"/>
+        <text x="560" y="51" text-anchor="middle" font-size="13.5" font-weight="700" fill="#1e40af">③ 切块</text>
+        <text x="560" y="70" text-anchor="middle" font-size="11.5" fill="#3b82f6">长文切成小段</text>
+      </g>
+      <path d="M560 82 L560 108 L340 108 L340 130" fill="none" stroke="#94a3b8" stroke-width="1.5" marker-end="url(#arrow)"/>
+      <g>
+        <rect x="60" y="132" width="560" height="70" rx="12" fill="#f1f5fb" stroke="#cbd5e1" stroke-width="1"/>
+        <text x="340" y="154" text-anchor="middle" font-size="13" font-weight="700" fill="#334155">④ 做三份「索引卡片」</text>
+        <rect x="80" y="166" width="160" height="28" rx="7" fill="#e6f7f4" stroke="#0d9488"/>
+        <text x="160" y="184" text-anchor="middle" font-size="12" fill="#0f766e">向量卡片（懂语义）</text>
+        <rect x="260" y="166" width="160" height="28" rx="7" fill="#fef6e7" stroke="#d97706"/>
+        <text x="340" y="184" text-anchor="middle" font-size="12" fill="#b45309">关键词卡片（抠字眼）</text>
+        <rect x="440" y="166" width="160" height="28" rx="7" fill="#f3eeff" stroke="#7c3aed"/>
+        <text x="520" y="184" text-anchor="middle" font-size="12" fill="#6d28d9">关系卡片（记关系）</text>
+      </g>
+      <path d="M340 202 L340 220" fill="none" stroke="#94a3b8" stroke-width="1.5" marker-end="url(#arrow)"/>
+      <rect x="230" y="222" width="220" height="26" rx="8" fill="#e6f7f4" stroke="#0d9488"/>
+      <text x="340" y="239" text-anchor="middle" font-size="12.5" font-weight="600" fill="#0f766e">⑤ 存好，状态变为「已就绪」</text>
+    </svg>
+    <div class="cap">图 2 · 入库：图书管理员拆章、做索引卡、分柜归档</div>
+  </div>
+
+  <h3 id="c3b">2.2 问答流程：把问题变成「带出处的答案」</h3>
+  <div class="figure">
+    <svg viewBox="0 0 680 300" role="img" xmlns="http://www.w3.org/2000/svg">
+      <title>问答流程</title>
+      <defs><marker id="arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M2 1L8 5L2 9" fill="none" stroke="context-stroke" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></marker></defs>
+      <rect x="210" y="18" width="260" height="42" rx="10" fill="#eef4ff" stroke="#2563eb"/>
+      <text x="340" y="44" text-anchor="middle" font-size="13.5" font-weight="700" fill="#1e40af">① 提问 + 登录身份</text>
+      <line x1="340" y1="60" x2="340" y2="78" stroke="#94a3b8" stroke-width="1.5" marker-end="url(#arrow)"/>
+      <rect x="180" y="80" width="320" height="40" rx="10" fill="#fef0f0" stroke="#dc2626"/>
+      <text x="340" y="104" text-anchor="middle" font-size="13" font-weight="600" fill="#b91c1c">② 先按身份过滤：只看有权看的资料</text>
+      <line x1="340" y1="120" x2="340" y2="138" stroke="#94a3b8" stroke-width="1.5" marker-end="url(#arrow)"/>
+      <rect x="40" y="140" width="600" height="60" rx="12" fill="#f1f5fb" stroke="#cbd5e1"/>
+      <text x="340" y="159" text-anchor="middle" font-size="12.5" font-weight="700" fill="#334155">③ 三路同时找资料</text>
+      <rect x="60" y="166" width="175" height="26" rx="7" fill="#e6f7f4" stroke="#0d9488"/>
+      <text x="147" y="183" text-anchor="middle" font-size="12" fill="#0f766e">向量检索（意思）</text>
+      <rect x="252" y="166" width="175" height="26" rx="7" fill="#fef6e7" stroke="#d97706"/>
+      <text x="339" y="183" text-anchor="middle" font-size="12" fill="#b45309">BM25（关键词）</text>
+      <rect x="444" y="166" width="175" height="26" rx="7" fill="#f3eeff" stroke="#7c3aed"/>
+      <text x="531" y="183" text-anchor="middle" font-size="12" fill="#6d28d9">知识图谱（关系）</text>
+      <line x1="340" y1="200" x2="340" y2="218" stroke="#94a3b8" stroke-width="1.5" marker-end="url(#arrow)"/>
+      <rect x="150" y="220" width="380" height="36" rx="10" fill="#eef4ff" stroke="#2563eb"/>
+      <text x="340" y="242" text-anchor="middle" font-size="13" font-weight="600" fill="#1e40af">④ RRF 融合投票 + 重排精挑（选出最相关几段）</text>
+      <line x1="340" y1="256" x2="340" y2="270" stroke="#94a3b8" stroke-width="1.5" marker-end="url(#arrow)"/>
+      <rect x="80" y="272" width="520" height="26" rx="8" fill="#e6f7f4" stroke="#0d9488"/>
+      <text x="340" y="289" text-anchor="middle" font-size="12.5" font-weight="600" fill="#0f766e">⑤ 大模型照资料作答（逐句标 [1][2] + 置信度）　⑥ 记审计日志</text>
+    </svg>
+    <div class="cap">图 3 · 问答：查权限 → 三路召回 → 融合精排 → 带出处作答</div>
+  </div>
+</section>
+
+<!-- 第3章 -->
+<section id="c4">
+  <h2><span class="num">3</span>核心概念逐个拆解（配比喻）</h2>
+  <p class="lead">这一章把流程图里每个名词，用大白话讲透。</p>
+
+  <h3 id="s31">3.1 多模态解析：怎么「读懂」各种格式的文件</h3>
+  <p><b>多模态</b>＝不只处理文字，还能处理图片、表格、版面、公式等多种信息形态。不同文件读法不同：</p>
+  <table>
+    <tr><th>文件</th><th>难点</th><th>怎么读</th></tr>
+    <tr><td>PDF</td><td>有排版、栏位、图片、扫描件</td><td>生产用 MinerU，本地用 PyMuPDF，读出文字块和坐标</td></tr>
+    <tr><td>Word</td><td>段落 + 表格</td><td>表格单独还原成行和列</td></tr>
+    <tr><td>Excel</td><td>多个工作表</td><td>按 Sheet 还原成表格</td></tr>
+    <tr><td>PPT</td><td>一页页幻灯片</td><td>按页抽文字和表格</td></tr>
+    <tr><td>图片 / 扫描件</td><td>本质是像素，没有文字</td><td><b>OCR</b>（光学字符识别）把图里的字认出来</td></tr>
+    <tr><td>Markdown / 文本</td><td>纯文字</td><td>直接读取</td></tr>
+  </table>
+  <div class="callout c-blue"><div class="ct">三个常听到的词</div>
+    <p><b>版面分析</b>：认出「哪块是标题、正文、表格、图片」并记住位置坐标（叫 <b>bbox</b>，方框四角坐标）→ 有了它前端才能在 PDF 上画高亮框。<br/>
+    <b>表格结构还原</b>：正确还原行列与表头，而不是糊成一堆字（表格打乱，报销标准就看错了）。<br/>
+    <b>OCR</b>：让计算机「看图识字」，扫描件和截图靠它。</p>
+  </div>
+
+  <h3 id="s32">3.2 分块（Chunking）：为什么要把长文档切碎</h3>
+  <p>一份 50 页制度文档整份塞给检索系统，有两个问题：① 问「住宿标准」却把整份 50 页都算相关，<b>噪音太大</b>；② 一次能交给 AI 的内容<b>有长度上限</b>。所以要切成一小段一小段，每段叫一个 <b>Chunk（分块）</b>。</p>
+  <div class="callout c-amber"><div class="ct">切块的讲究</div>
+    <p>不能切太碎（语义断掉）· 不能切太大（主题太杂）· <b>表格/公式/图片整块保留</b>（不能把报销标准表拦腰截断）· 相邻块<b>留一点重叠</b>（避免恰好切断关键句）。本项目默认每块约 480 字、重叠 80 字。</p>
+  </div>
+
+  <h3 id="s33">3.3 嵌入（Embedding）与向量：把文字变成「坐标」</h3>
+  <p>这是 RAG 里最关键、也最神奇的一步。计算机不懂「住宿」和「酒店」意思相近，但<b>向量</b>能表达这种相近：把一段文字转成一串数字（比如 256 个），可以想象成<b>多维空间里的一个坐标点</b>。</p>
+  <div class="figure">
+    <svg viewBox="0 0 680 175" role="img" xmlns="http://www.w3.org/2000/svg">
+      <title>向量空间示意</title>
+      <text x="40" y="30" font-size="13" font-weight="600" fill="#334155">意思相近 → 坐标挨得近</text>
+      <line x1="60" y1="125" x2="620" y2="125" stroke="#cbd5e1" stroke-width="1"/>
+      <line x1="60" y1="45" x2="60" y2="150" stroke="#cbd5e1" stroke-width="1"/>
+      <circle cx="180" cy="80" r="9" fill="#0d9488"/>
+      <circle cx="215" cy="92" r="9" fill="#0d9488"/>
+      <text x="180" y="62" text-anchor="middle" font-size="11.5" fill="#0f766e">住宿标准 600 元</text>
+      <text x="250" y="100" font-size="11.5" fill="#0f766e">酒店报销上限</text>
+      <circle cx="500" cy="62" r="9" fill="#dc2626"/>
+      <text x="500" y="45" text-anchor="middle" font-size="11.5" fill="#b91c1c">年假满一年 5 天</text>
+      <text x="340" y="160" text-anchor="middle" font-size="12" fill="#64748b">同一簇（语义近）　　　　　　　　远离（语义无关）</text>
+    </svg>
+    <div class="cap">图 4 · 语义搜索 = 找距离最近的坐标点</div>
+  </div>
+  <p>这样，<b>「语义搜索」就变成了「找最近的坐标点」</b>。哪怕你问「住店花钱上限」，没出现「住宿标准」四个字，向量依然能把报销制度那一段找出来。</p>
+  <div class="callout c-teal"><div class="ct">本地 vs 生产</div>
+    <p>本地模式用「确定性哈希特征」生成向量（无需大模型就能体验）；生产模式换成 <b>BGE-M3 / BGE-VL</b> 专业嵌入模型，语义更准，还能把图片一起编码进向量空间。</p>
+  </div>
+
+  <h3 id="s34">3.4 向量检索 vs BM25 关键词检索：一个懂「意思」，一个抠「字眼」</h3>
+  <table>
+    <tr><th></th><th>向量检索（稠密）</th><th>BM25 检索（稀疏/关键词）</th></tr>
+    <tr><td>靠什么匹配</td><td>语义相似度（意思）</td><td>关键词是否出现（字面）</td></tr>
+    <tr><td>擅长</td><td>同义改写、模糊提问</td><td>编号、专有名词、精确数字、人名</td></tr>
+    <tr><td>例子</td><td>「住店限额」能匹配「住宿标准」</td><td>搜「P0」精确命中「P0 级故障」，不被「P1」干扰</td></tr>
+  </table>
+  <p><b>互补</b>：问「报销单超过 5000 元谁批？」——BM25 精准锁定 5000 这个数字，向量理解「谁审批」的语义。两条路一起用，召回更全。<b>BM25</b> 是经典关键词打分公式：越罕见的词命中越相关，且长文档不会单纯因为字多就占便宜。</p>
+
+  <h3 id="s35">3.5 知识图谱三元组：补上「关系」这一层</h3>
+  <p>有时答案藏在<b>实体之间的关系</b>里。系统会自动从文本抽取「主体—关系—客体」三元组，连成一张网：</p>
+  <div class="callout c-purple"><div class="ct">例子</div>
+    <p>(报销单 <b>—支持/包含→</b> 财务总监复核)　·　(生产发布 <b>—属于→</b> 变更单)　·　(员工 <b>—属于→</b> 公司)</p>
+  </div>
+  <p>查询时若问题提到某个实体，就能顺着关系找到相关内容。类比：向量和关键词是「按内容找书」，知识图谱是「按人物/概念关系顺藤摸瓜」。</p>
+
+  <h3 id="s36">3.6 混合检索 + RRF 融合：三条路怎么投票</h3>
+  <p>三条路各返回一堆候选且各有排名，怎么合并成一份统一榜单？用 <b>RRF（倒数排名融合）</b>，思想极简：</p>
+  <div class="callout c-blue"><div class="ct">RRF 的投票规则</div>
+    <p>不看各路打的具体分数（分数没法比），<b>只看名次</b>：第 1 名得 1/(60+1)，第 2 名得 1/(60+2)……把三条路的得分加起来排序。<b>在多路里都排靠前的片段会脱颖而出</b>，单路误召回的噪音被稀释。这就是「三个臭皮匠投票」。</p>
+  </div>
+
+  <h3 id="s37">3.7 重排（Reranker）：粗筛之后再精挑</h3>
+  <p>融合后可能还有几十个候选，要再精挑出最相关的 5~6 段交给 AI：</p>
+  <table>
+    <tr><th></th><th>粗排（召回）</th><th>精排（重排）</th></tr>
+    <tr><td>目标</td><td>「别漏掉」，快、范围广</td><td>「排得准」，对候选仔细打分</td></tr>
+    <tr><td>实现</td><td>向量 + BM25 + 图谱</td><td>生产用 BGE-Reranker-v2；本地用交叉特征打分</td></tr>
+  </table>
+  <p>本地精排综合：语义相似度 + 关键词覆盖率 + 图谱命中 + <b>反馈信号</b>。你点赞过的引用会被轻微加权、点踩过的降权 → <b>系统越用越懂你</b>。</p>
+
+  <h3 id="s38">3.8 大模型生成 + 引用溯源：凭什么说它「不瞎编」</h3>
+  <p>把挑出的资料连同问题交给大模型（DeepSeek-V4 / Qwen3-Max / Ollama），并用一套<b>严格的提示词（Prompt）</b>约束它：</p>
+  <div class="callout c-red"><div class="ct">给 AI 的规矩</div>
+    <p>「只能根据下面资料回答，不许编造；每个事实句末尾必须标 [编号]；资料不够就说'知识库中未找到相关依据'；按固定 JSON 格式输出。」</p>
+  </div>
+  <div class="callout c-teal"><div class="ct">答案长这样</div>
+    <p>一线城市住宿标准为每晚不超过 600 元<b>[1]</b>，其他城市不超过 400 元<b>[1]</b>。报销单需在差旅结束后 15 个工作日内提交<b>[2]</b>。<br/>
+    <span style="color:#64748b;font-size:12.5px">置信度 0.72 · 引用 2 条 · 点击 [1] 查看原文与 PDF 高亮</span></p>
+  </div>
+  <p><b>逐句引用</b>：每个事实句绑定到具体来源，点 <code>[1]</code> 就能看到原文，PDF 还能按坐标画高亮框 → 完全可核验。<b>置信度</b>：0~1 的分数，表示这句话被资料支撑得多充分，太低就提示「资料可能不足」。</p>
+  <div class="callout c-amber"><div class="ct">为什么本地答案像「原文摘录」？</div>
+    <p>默认没接外部大模型，用「抽取式逐句引用」：直接从高相关片段挑原句并标引用。语言不流畅，但 <b>100% 来自原文、零幻觉</b>，适合先跑通流程。接上 DeepSeek/Qwen3 后就变成流畅的自然语言回答。</p>
+  </div>
+
+  <h3 id="s39">3.9 部门权限隔离：为什么要在「查资料」这一步就拦</h3>
+  <p>企业最怕泄密。每份文档有「可见部门」标签（<code>all</code> 全公司，或 <code>hr</code>/<code>finance</code>/<code>rd</code>）；每个用户有所属部门和角色（管理员 / 编辑 / 只读）。</p>
+  <div class="callout c-red"><div class="ct">关键设计：过滤在「召回」时，不在「出答案」后</div>
+    <p>若先不安全地检索、再事后删掉越权引用，越权内容可能已参与排序，甚至通过报错、耗时、引用编号泄露。所以在召回第一步就把「允许看的文档 ID」传给三路检索，<b>从源头杜绝越权</b>。</p>
+  </div>
+  <p>验证方法：用 <code>finance</code> 账号问一道只存在于研发文档里的问题（如「P0 故障多少分钟拉起应急群」），返回的引用里绝不会出现研发文档。</p>
+
+  <h3 id="s310">3.10 反馈学习与知识库健康度：让系统越用越好</h3>
+  <p><b>反馈学习</b>：答案下方的 👍/👎 被记录，转化为对具体分块的加权/降权，作用于重排，无需重训模型就能持续改进。</p>
+  <p><b>知识库健康度分析</b>：后台定期体检，输出——</p>
+  <table>
+    <tr><th>报告项</th><th>解决什么</th></tr>
+    <tr><td>过期文档检测</td><td>超过设定天数没更新、或过了有效期的文档，提醒复核</td></tr>
+    <tr><td>覆盖率盲区报告</td><td>哪些问题总答不上来、哪些文档从没被命中、哪些部门缺资料 → 告诉你该补什么</td></tr>
+    <tr><td>运营指标</td><td>低置信度占比、负反馈数、部门文档分布</td></tr>
+  </table>
+</section>
+
+<!-- 第4章 -->
+<section id="c5">
+  <h2><span class="num">4</span>技术栈对照表：把图片里的名词说人话</h2>
+  <p class="lead">把你需求图里列出的每个技术名词，翻译成「它是什么、干什么用、对应哪个文件」。</p>
+  <h3>文档解析</h3>
+  <table>
+    <tr><th>名词</th><th>说人话</th><th>项目位置</th></tr>
+    <tr><td>MinerU / Docling</td><td>专业「读书」工具，还原复杂版面、表格、公式</td><td><code>parsing/parser.py</code></td></tr>
+    <tr><td>多模态嵌入 BGE-VL / Jina-CLIP</td><td>把文字和图片都变成可比较的向量</td><td><code>embedding/embedder.py</code></td></tr>
+    <tr><td>OCR</td><td>看图识字</td><td><code>parsing/ocr.py</code></td></tr>
+  </table>
+  <h3>检索</h3>
+  <table>
+    <tr><th>名词</th><th>说人话</th><th>项目位置</th></tr>
+    <tr><td>Qdrant</td><td>存向量、做「找最近坐标」的数据库</td><td><code>store/vector.py</code></td></tr>
+    <tr><td>Elasticsearch BM25</td><td>专业关键词搜索引擎</td><td><code>store/bm25.py</code></td></tr>
+    <tr><td>Neo4j</td><td>图数据库，存实体关系网</td><td><code>store/graph.py</code></td></tr>
+    <tr><td>BGE-Reranker-v2</td><td>精排模型，重新按相关度排序</td><td><code>retrieval/reranker.py</code></td></tr>
+    <tr><td>RRF 融合</td><td>三路排名投票合并</td><td><code>retrieval/hybrid.py</code></td></tr>
+  </table>
+  <h3>生成</h3>
+  <table>
+    <tr><th>名词</th><th>说人话</th><th>项目位置</th></tr>
+    <tr><td>DeepSeek-V4 / Qwen3-MaxAPI</td><td>国产大模型，照资料写答案</td><td><code>generation/llm.py</code></td></tr>
+    <tr><td>Ollama</td><td>在自己电脑跑开源大模型的工具</td><td><code>generation/llm.py</code></td></tr>
+    <tr><td>引用溯源 Prompt 模板</td><td>约束 AI「逐句标出处、不许编」的指令</td><td><code>generation/prompts.py</code></td></tr>
+  </table>
+  <h3>后端与前端</h3>
+  <table>
+    <tr><th>名词</th><th>说人话</th><th>项目位置</th></tr>
+    <tr><td>FastAPI</td><td>Python Web 服务框架，对外提供接口</td><td><code>api/</code>、<code>main.py</code></td></tr>
+    <tr><td>Celery</td><td>异步任务队列，把耗时的解析放后台做</td><td><code>tasks/</code></td></tr>
+    <tr><td>PostgreSQL</td><td>关系型数据库，存用户、文档、日志</td><td><code>models/db.py</code></td></tr>
+    <tr><td>Redis</td><td>高速缓存 / 消息队列</td><td><code>config.py</code></td></tr>
+    <tr><td>React 19 + TypeScript</td><td>构建网页界面的技术，TS 让代码更不易出错</td><td><code>frontend/src/</code></td></tr>
+    <tr><td>对话问答 + PDF 高亮预览</td><td>聊天界面 + 点引用高亮 PDF 原文</td><td><code>frontend/src/components/</code></td></tr>
+    <tr><td>Python + TypeScript</td><td>后端主语言 + 前端主语言</td><td>整个项目</td></tr>
+  </table>
+</section>
+
+<!-- 第5章 -->
+<section id="c6">
+  <h2><span class="num">5</span>为什么做了「两套实现」</h2>
+  <p class="lead">你会发现文档反复出现「本地模式 / 生产模式」。这是本项目一个很贴心的设计：<b>适配器 + 本地降级</b>。</p>
+  <p>每个外部组件都写了两套实现，通过 <code>.env</code> 文件里的开关切换，<b>业务代码一行都不用改</b>。</p>
+  <table>
+    <tr><th>组件</th><th>本地模式（默认，零依赖）</th><th>生产模式（打开开关）</th></tr>
+    <tr><td>解析</td><td>内置解析</td><td><code>USE_MINERU=1</code> → MinerU</td></tr>
+    <tr><td>嵌入</td><td>本地哈希向量</td><td><code>USE_REMOTE_EMBED=1</code> → BGE-M3/VL</td></tr>
+    <tr><td>向量库</td><td>本地计算余弦</td><td><code>USE_QDRANT=1</code> → Qdrant</td></tr>
+    <tr><td>关键词</td><td>本地 BM25</td><td><code>USE_ELASTICSEARCH=1</code> → Elasticsearch</td></tr>
+    <tr><td>图谱</td><td>本地三元组表</td><td><code>USE_NEO4J=1</code> → Neo4j</td></tr>
+    <tr><td>重排</td><td>交叉特征打分</td><td><code>USE_RERANKER=1</code> → BGE-Reranker-v2</td></tr>
+    <tr><td>生成</td><td>抽取式逐句引用</td><td><code>LLM_PROVIDER=deepseek/qwen/ollama</code></td></tr>
+    <tr><td>数据库/队列</td><td>SQLite + 内存 + 线程池</td><td>PostgreSQL + Redis + Celery</td></tr>
+  </table>
+  <div class="callout c-purple"><div class="ct">为什么要这样设计</div>
+    <p><b>对刚上手的你</b>：不用装 Docker、不用申请 API Key、不用配一堆服务，下载就能跑通完整流程、立刻看到效果。<br/>
+    <b>对要上生产的人</b>：开关一开（或 <code>docker compose up -d</code>），就平滑升级成需求图里那套完整高性能架构。</p>
+  </div>
+  <p>类比：一辆车既有「省油模式」用来练手，又有「全功率模式」用来上高速，方向盘和油门完全一样。</p>
+</section>
+
+<!-- 第6章 -->
+<section id="c7">
+  <h2><span class="num">6</span>零基础动手路线</h2>
+  <p class="lead">别一上来啃代码，按这个顺序玩，边玩边懂。</p>
+  <div class="days">
+    <div class="day"><div class="dh">第 1 天 · 先当用户，感受效果</div>
+      <ul><li>用 <span class="kbd">admin</span> / <span class="kbd">admin123</span> 登录</li>
+      <li>点推荐问题，或问「一线城市住宿标准是多少？」</li>
+      <li>观察答案每句后的 <b>[1]</b>，点开看原文与 PDF 高亮</li>
+      <li>这就是 RAG + 引用溯源的完整体验</li></ul></div>
+    <div class="day"><div class="dh">第 2 天 · 理解权限隔离</div>
+      <ul><li>换 <span class="kbd">finance</span> / <span class="kbd">finance123</span> 登录</li>
+      <li>文档列表只剩财务和全公司文档</li>
+      <li>问一道研发文档里的问题，确认没有越权引用</li>
+      <li>对比两个账号，理解部门级权限</li></ul></div>
+    <div class="day"><div class="dh">第 3 天 · 自己喂数据，理解入库</div>
+      <ul><li>「文档管理」上传自己写的 .md / .txt（如咖啡机、食堂规定）</li>
+      <li>看它从「处理中」→「已就绪」，分块数增加</li>
+      <li>回问答页问刚写的内容 → 立刻能答并带引用</li>
+      <li>走完「解析→分块→嵌入→索引→检索→生成」</li></ul></div>
+    <div class="day"><div class="dh">第 4 天 · 看后台，理解运营</div>
+      <ul><li>健康度报告、过期文档、覆盖盲区、知识图谱、审计</li>
+      <li>给答案点 👍/👎，理解反馈学习</li>
+      <li>给文档设「有效期」，看过期检测怎么工作</li>
+      <li><b>进阶</b>：填 DeepSeek/Qwen API Key，让答案更口语化</li></ul></div>
+  </div>
+</section>
+
+<!-- 第7章 -->
+<section id="c8">
+  <h2><span class="num">7</span>术语速查表与常见问题</h2>
+  <h3>术语速查表</h3>
+  <table>
+    <tr><th>术语</th><th>一句话解释</th><th>术语</th><th>一句话解释</th></tr>
+    <tr><td>多模态</td><td>能处理文字/图片/表格/公式</td><td>RAG</td><td>先查资料再回答（开卷考试）</td></tr>
+    <tr><td>OCR</td><td>看图识字</td><td>版面分析</td><td>识别标题/正文/表格及位置</td></tr>
+    <tr><td>bbox</td><td>内容在页面上的方框坐标</td><td>分块 / Chunk</td><td>长文档切成的小段</td></tr>
+    <tr><td>嵌入 / Embedding</td><td>文字变成代表语义的向量</td><td>向量</td><td>语义相近则数值接近的一串数字</td></tr>
+    <tr><td>稠密/向量检索</td><td>按「意思」找</td><td>稀疏/BM25</td><td>按「关键词」找</td></tr>
+    <tr><td>知识图谱/三元组</td><td>主体-关系-客体的关系网</td><td>RRF</td><td>多路排名投票合并</td></tr>
+    <tr><td>召回</td><td>粗筛，先捞全</td><td>重排 / Reranker</td><td>精挑，按相关度重排</td></tr>
+    <tr><td>大模型 / LLM</td><td>理解和生成语言的 AI</td><td>Prompt</td><td>给 AI 的指令</td></tr>
+    <tr><td>引用溯源</td><td>每句标来源可核验</td><td>置信度</td><td>被资料支撑程度的 0~1 分数</td></tr>
+    <tr><td>幻觉</td><td>AI 编造事实</td><td>权限隔离</td><td>按部门限制谁能看哪些资料</td></tr>
+    <tr><td>审计日志</td><td>记录谁在何时做了什么</td><td>反馈学习</td><td>用赞/踩持续改进排序</td></tr>
+    <tr><td>Docker/Compose</td><td>一条命令启动一堆服务</td><td>API / SDK</td><td>程序之间对话的约定接口</td></tr>
+  </table>
+
+  <h3>常见问题 FAQ</h3>
+  <details><summary>我完全不懂编程，能用吗？</summary>
+    <p>能。直接打开已运行的网页，按「第 6 章 · 第 1 天」体验即可。想改配置时，照着 <code>.env.example</code> 的注释改开关就行。</p></details>
+  <details><summary>答案为什么有时像原文摘录，不够口语化？</summary>
+    <p>因为默认没接外部大模型，用「抽取式逐句引用」（保证零编造、100% 可溯源）。接上 DeepSeek/Qwen3 后就会变成流畅的自然语言回答。</p></details>
+  <details><summary>为什么换了嵌入模型后要重新上传文档？</summary>
+    <p>文档入库时算好的向量是基于旧模型生成的，换模型后坐标体系变了，必须重新计算（重新上传或点「重建索引」）才能匹配。</p></details>
+  <details><summary>部门权限是真隔离还是做做样子？</summary>
+    <p>真隔离。过滤在检索第一步完成，越权文档根本不会进入召回、重排和生成，审计日志里也全程可查。</p></details>
+  <details><summary>这套系统和直接问 ChatGPT 有什么区别？</summary>
+    <p>三个核心区别：① 读得到公司内部私有资料；② 每句话带出处、可核验、不瞎编；③ 能按部门管权限、留审计，符合企业合规要求。</p></details>
+
+  <div class="footer">配合 <code>README.md</code>（快速启动）、<code>01-architecture.md</code>（架构细节）、<code>02-step-by-step.md</code>（分步搭建）、<code>03-production-upgrade.md</code>（生产接入）一起阅读效果更佳。</div>
+</section>
+</main>
+</div>
+<script>
+const links=[...document.querySelectorAll('.toc a')];
+const obs=new IntersectionObserver(es=>{
+  es.forEach(e=>{if(e.isIntersecting){
+    links.forEach(a=>a.classList.toggle('active',a.getAttribute('href')==='#'+e.target.id));
+  }});
+},{rootMargin:'-10% 0px -75% 0px'});
+document.querySelectorAll('section[id]').forEach(s=>obs.observe(s));
+</script>
+</body>
+</html>
