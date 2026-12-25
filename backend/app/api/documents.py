@@ -100,6 +100,8 @@ def list_documents(
             "chunk_count": r.chunk_count,
             "created_at": r.created_at,
             "dept_id": str(r.dept_id) if r.dept_id else None,
+            # 失败原因给前端展示，避免只看到一个 FAILED 状态无从下手
+            "error": r.error_message,
         }
         for r in rows
     ]
@@ -120,6 +122,7 @@ def document_status(
         "filename": r.filename,
         "status": r.status,
         "chunk_count": r.chunk_count,
+        "error": r.error_message,
     }
 
 
