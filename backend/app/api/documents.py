@@ -13,7 +13,7 @@ from ..db import get_db
 from ..models import Chunk, Dept, Document, DocStatus
 from ..tasks import parse_document_task
 from ..vectorstore import delete_by_doc
-from .auth import current_user
+from .auth import current_user, require_admin
 
 router = APIRouter(prefix="/api/documents", tags=["documents"])
 
@@ -87,7 +87,7 @@ def list_documents(db: Session = Depends(get_db), user: dict = Depends(current_u
 
 
 @router.get("/{doc_id}")
-def document_status(doc_id: str, db: Session = Depends(get_db)):
+def document_status(doc_id: str, db: Session = Depends(get_db), user: dict = Depends(current_user)):
     r = db.get(Document, doc_id)
     if not r:
         return {"error": "not found"}
@@ -100,7 +100,7 @@ def document_status(doc_id: str, db: Session = Depends(get_db)):
 
 
 @router.delete("/{doc_id}")
-def delete_document(doc_id: str, db: Session = Depends(get_db)):
+def delete_document(doc_id: str, db: Session = Depends(get_db), user: dict = Depends(require_admin)):
     """删除文档：清理上传文件 + chunks 表 + Qdrant/ES 向量"""
     r = db.get(Document, doc_id)
     if not r:

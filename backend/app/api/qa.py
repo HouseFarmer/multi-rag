@@ -1,7 +1,7 @@
 """问答：SSE 流式输出 + 引用溯源 + 审计落库 + 部门权限过滤"""
 import json
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
 from sqlalchemy import select
@@ -102,20 +102,25 @@ class FeedbackReq(BaseModel):
 
 
 @router.post("/feedback")
-def feedback(req: FeedbackReq, db: Session = Depends(get_db)):
+def feedback(req: FeedbackReq, db: Session = Depends(get_db), user: dict = Depends(current_user)):
     event = db.get(QAEvent, req.event_id)
     if not event:
         return {"error": "not found"}
+    if str(event.user_id) != user["user_id"]:
+        raise HTTPException(status_code=403, detail="无权修改他人的问答记录")
     event.feedback = req.feedback
     db.commit()
     return {"ok": True}
 
 
 @router.get("/history")
-def history(limit: int = 50, db: Session = Depends(get_db)):
-    """返回最近的问答记录（含答案与引用），用于刷新后恢复对话"""
+def history(limit: int = 50, db: Session = Depends(get_db), user: dict = Depends(current_user)):
+    """返回当前用户最近的问答记录（含答案与引用），用于刷新后恢复对话"""
     rows = db.scalars(
-        select(QAEvent).order_by(QAEvent.created_at.desc()).limit(limit)
+        select(QAEvent)
+        .where(QAEvent.user_id == user["user_id"])
+        .order_by(QAEvent.created_at.desc())
+        .limit(limit)
     ).all()
     out = []
     for e in reversed(rows):  # 按时间正序返回
