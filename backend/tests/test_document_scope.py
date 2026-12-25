@@ -53,6 +53,7 @@ def _doc(dept_id: str | None):
         dept_id=dept_id,
         status=DocStatus.READY,
         chunk_count=3,
+        error_message=None,
     )
 
 

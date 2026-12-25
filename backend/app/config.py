@@ -14,6 +14,11 @@ class Settings(BaseSettings):
     service_name: str = "multi-rag-api"   # 日志/探活里标识服务，便于多服务检索
     log_level: str = "INFO"
 
+    # Celery 可靠性：长文档解析（docling）慢，给足时间但不允许无限挂死
+    celery_soft_time_limit: int = 900     # 软超时 15min，任务可捕获做清理
+    celery_time_limit: int = 1200         # 硬超时 20min，超时直接杀
+    celery_max_retries: int = 3           # 外部服务抖动时的重试次数（指数退避）
+
     # 数据库 / 中间件
     database_url: str = "postgresql+psycopg://multirag:multirag@postgres:5432/multirag"
     redis_url: str = "redis://redis:6379/0"

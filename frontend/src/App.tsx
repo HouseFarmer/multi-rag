@@ -614,9 +614,10 @@ export default function App() {
           {docs.length === 0 && <div style={{ fontSize: 12, color: "#aaa", padding: "8px 0" }}>暂无文档，请先上传</div>}
           {docs.map((d) => (
             <div key={d.doc_id} className="doc-item" style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 6 }}>
-              <span style={{ flex: 1, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }} title={d.filename}>
+              <span style={{ flex: 1, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }} title={d.error ? `${d.filename}\n失败原因：${d.error}` : d.filename}>
                 {d.filename} · {STATUS_MAP[d.status] || d.status}
                 {d.status === "ready" && d.chunk_count > 0 && <span style={{ color: "#999" }}>({d.chunk_count}块)</span>}
+                {d.status === "failed" && d.error && <span style={{ color: "#e57373" }} title={d.error}>（{d.error.slice(0, 24)}…）</span>}
               </span>
               {can("doc:delete") && (
                 <button onClick={() => deleteDoc(d.doc_id, d.filename)}

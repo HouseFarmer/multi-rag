@@ -65,6 +65,8 @@ class Document(Base):
     dept_id = Column(UUID(as_uuid=True), ForeignKey("depts.id"), index=True)
     status = Column(Enum(DocStatus), default=DocStatus.PENDING, index=True)
     chunk_count = Column(Integer, default=0)
+    # 解析失败原因： worker 把异常摘要写这里，前端能直接看到"为什么失败"
+    error_message = Column(Text, nullable=True)
     created_at = Column(DateTime, default=_now)
     # 用于"过期文档检测"
     doc_date = Column(DateTime, nullable=True)

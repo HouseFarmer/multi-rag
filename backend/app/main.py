@@ -42,10 +42,12 @@ def _ensure_columns_and_seed():
         if "role" not in cols:
             conn.execute(text("ALTER TABLE users ADD COLUMN role VARCHAR(16) NOT NULL DEFAULT 'viewer'"))
 
-        # 补 documents.hit_count（若不存在）
+        # 补 documents.hit_count / error_message（若不存在）
         dcols = {r[0] for r in conn.execute(text("SELECT column_name FROM information_schema.columns WHERE table_name='documents'"))}
         if "hit_count" not in dcols:
             conn.execute(text("ALTER TABLE documents ADD COLUMN hit_count INTEGER NOT NULL DEFAULT 0"))
+        if "error_message" not in dcols:
+            conn.execute(text("ALTER TABLE documents ADD COLUMN error_message TEXT"))
 
     db = SessionLocal()
     try:
