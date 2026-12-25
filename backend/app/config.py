@@ -38,6 +38,13 @@ class Settings(BaseSettings):
     # 解析后端：light / mineru / docling
     parser_backend: str = "light"
 
+    # 种子账号口令：仓库里不保留任何默认口令，只从 .env 读取
+    # 未设置时不会创建对应账号；设置后每次启动会把该账号口令重置为该值
+    seed_admin_password: str = ""
+    seed_hr_password: str = ""
+    seed_finance_password: str = ""
+    seed_rd_password: str = ""
+
     @model_validator(mode="after")
     def _check_chunking(self) -> "Settings":
         """切块与嵌入参数在启动期就校验，避免 overlap >= chunk_size 导致切块死循环"""

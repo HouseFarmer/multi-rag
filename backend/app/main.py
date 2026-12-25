@@ -1,6 +1,7 @@
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy import text
+from sqlalchemy.orm import Session
 
 from .api import admin, auth, conversations, documents, graph, qa
 from .config import settings
@@ -20,8 +21,7 @@ app.add_middleware(
 
 def _ensure_columns_and_seed():
     """补全新增列（旧表）+ 种子部门/用户"""
-    from .models import Dept, User
-    from .security import hash_password
+    from .models import Dept
 
     with engine.begin() as conn:
         # 补 User 新列（若不存在）
@@ -49,32 +49,52 @@ def _ensure_columns_and_seed():
                 db.flush()
             depts[name] = d
 
-        def hpw(p: str) -> str:
-            return hash_password(p)
-
-        # 种子用户
-        seed_users = [
-            ("admin", "admin123", "admin", "all"),
-            ("hr", "hr123", "editor", "hr"),
-            ("finance", "finance123", "editor", "finance"),
-            ("rd", "rd123", "editor", "rd"),
-        ]
-        for username, pw, role, dept in seed_users:
-            u = db.query(User).filter(User.username == username).first()
-            if not u:
-                u = User(username=username, password_hash=hpw(pw), role=role, dept_id=depts[dept].id)
-                db.add(u)
-            else:
-                # 已存在则补齐密码/角色/部门
-                if not u.password_hash:
-                    u.password_hash = hpw(pw)
-                if u.role == "viewer":
-                    u.role = role
-                if not u.dept_id:
-                    u.dept_id = depts[dept].id
+        _seed_users(db, depts)
         db.commit()
     finally:
         db.close()
+
+
+def _seed_users(db: Session, depts: dict) -> None:
+    """按 .env 的口令创建/重置种子账号。
+
+    仓库里不保留任何默认口令：对应 SEED_*_PASSWORD 未设置时不会新建账号，
+    也不会覆盖已有账号的口令（只补齐角色与部门）。
+    """
+    from .models import User
+    from .security import hash_password
+
+    seed_users = [
+        ("admin", settings.seed_admin_password, "admin", "all"),
+        ("hr", settings.seed_hr_password, "editor", "hr"),
+        ("finance", settings.seed_finance_password, "editor", "finance"),
+        ("rd", settings.seed_rd_password, "editor", "rd"),
+    ]
+    for username, password, role, dept in seed_users:
+        user = db.query(User).filter(User.username == username).first()
+
+        if password:
+            if user is None:
+                db.add(
+                    User(
+                        username=username,
+                        password_hash=hash_password(password),
+                        role=role,
+                        dept_id=depts[dept].id,
+                    )
+                )
+                continue
+            # 配了口令就一直以 .env 为准：改 .env 后重启即可生效
+            user.password_hash = hash_password(password)
+        elif user is None:
+            print(f"[startup] 未设置 SEED_{username.upper()}_PASSWORD，跳过种子账号 {username}")
+            continue
+
+        # 补齐角色与部门（不改已设置的口令）
+        if user.role == "viewer":
+            user.role = role
+        if not user.dept_id:
+            user.dept_id = depts[dept].id
 
 
 @app.on_event("startup")
