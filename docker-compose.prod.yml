@@ -36,7 +36,7 @@ services:
       POSTGRES_DB: ${POSTGRES_DB:-multirag}
     volumes:
       - pgdata:/var/lib/postgresql/data
-    mem_limit: 1g
+    mem_limit: ${PG_MEM:-1g}
     logging: *default-logging
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-multirag} -d ${POSTGRES_DB:-multirag}"]
@@ -52,7 +52,7 @@ services:
     command: ["redis-server", "--appendonly", "yes", "--appendfsync", "everysec"]
     volumes:
       - redisdata:/data
-    mem_limit: 512m
+    mem_limit: ${REDIS_MEM:-512m}
     logging: *default-logging
     healthcheck:
       test: ["CMD", "redis-cli", "ping"]
@@ -66,7 +66,7 @@ services:
     restart: unless-stopped
     volumes:
       - qdrantdata:/qdrant/storage
-    mem_limit: 1g
+    mem_limit: ${QDRANT_MEM:-1g}
     logging: *default-logging
 
   elasticsearch:
@@ -77,10 +77,10 @@ services:
       - discovery.type=single-node
       # 未映射端口，只在私有 docker 网络内可达；若要跨主机访问必须开启 xpack.security
       - xpack.security.enabled=false
-      - ES_JAVA_OPTS=-Xms1g -Xmx1g
+      - ES_JAVA_OPTS=${ES_JAVA_OPTS:--Xms1g -Xmx1g}
     volumes:
       - esdata:/usr/share/elasticsearch/data
-    mem_limit: 2g
+    mem_limit: ${ES_MEM:-2g}
     logging: *default-logging
     healthcheck:
       test: ["CMD-SHELL", "curl -s http://localhost:9200/_cluster/health | grep -q '\"status\":\"green\"\\|\"status\":\"yellow\"'"]
@@ -121,7 +121,7 @@ services:
         condition: service_started
       elasticsearch:
         condition: service_healthy
-    mem_limit: 2g
+    mem_limit: ${BACKEND_MEM:-2g}
     logging: *default-logging
     healthcheck:
       test: ["CMD-SHELL", "curl -fsS http://localhost:8000/health/live || exit 1"]
@@ -141,7 +141,7 @@ services:
       <<: *backend-env
     volumes:
       - ./data:/data
-    command: celery -A app.celery_app worker --loglevel=info --concurrency=2
+    command: celery -A app.celery_app worker --loglevel=info --concurrency=${CELERY_CONCURRENCY:-2}
     depends_on:
       postgres:
         condition: service_healthy
@@ -151,7 +151,7 @@ services:
         condition: service_started
       elasticsearch:
         condition: service_healthy
-    mem_limit: 4g
+    mem_limit: ${WORKER_MEM:-4g}
     logging: *default-logging
 
   frontend:
@@ -165,7 +165,7 @@ services:
     depends_on:
       backend:
         condition: service_healthy
-    mem_limit: 256m
+    mem_limit: ${FRONTEND_MEM:-256m}
     logging: *default-logging
     healthcheck:
       test: ["CMD-SHELL", "wget -q --spider http://localhost/ || exit 1"]

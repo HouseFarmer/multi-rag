@@ -195,6 +195,23 @@ git pull && docker compose -f docker-compose.prod.yml up -d --build
 git checkout <上一个提交> && docker compose -f docker-compose.prod.yml up -d --build
 ```
 
+### 内存不够时（2C2G 小机器）
+
+全栈建议 8G（worker 解析 PDF 峰值 2G+，ES 单节点 1G+）。2C2G 必须先加 swap 并叠加瘦身配置：
+
+```bash
+# 1) 加 2G swap，否则解析大 PDF 会被内核 OOM kill
+sudo fallocate -l 2G /swapfile && sudo chmod 600 /swapfile
+sudo mkswap /swapfile && sudo swapon /swapfile
+echo '/swapfile none swap sw 0 0' | sudo tee -a /etc/fstab
+
+# 2) 用瘦身配置启动：ES heap 256m、Celery 单并发、各服务 mem_limit 下调
+docker compose -f docker-compose.prod.yml -f docker-compose.small.yml up -d --build
+```
+
+代价：ES 检索变慢、同一时间只能解析一个文档、扫描件/大 PDF 仍可能失败
+（`.env` 里应设 `PARSER_BACKEND=light`）。内存额度可用 `PG_MEM` / `ES_MEM` / `WORKER_MEM` 等变量微调。
+
 ### 上线前必须知道的限制
 
 - **暂无 HTTPS**：只开 80。有域名后加 443 server 块并挂证书、80 跳转 443，同时把 `CORS_ORIGINS` 换成域名

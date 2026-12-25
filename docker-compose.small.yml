@@ -1,0 +1,48 @@
+# 小内存机器（2C2G）叠加配置：
+#   docker compose -f docker-compose.prod.yml -f docker-compose.small.yml up -d
+#
+# 目的：把 7 个容器的内存压到 2.4G 左右，让它能在 2G 物理内存 + swap 上跑起来。
+# 代价（必须知道）：
+#   - ES heap 降到 256m，检索会慢
+#   - Celery 单并发：同一时间只能解析一个文档，队列会排队
+#   - 解析大 PDF（>50 页）或扫描件时 worker 仍可能 OOM，建议配合 PARSER_BACKEND=light
+#   - 必须配置 2G swap，否则进程会被内核 OOM kill（见 README「生产部署」）
+services:
+  postgres:
+    mem_limit: 320m
+    # 小机器上默认的 shared_buffers(128MB) 偏大
+    command: ["postgres", "-c", "shared_buffers=64MB", "-c", "max_connections=60"]
+
+  redis:
+    mem_limit: 96m
+    command:
+      - redis-server
+      - --appendonly
+      - "yes"
+      - --appendfsync
+      - everysec
+      # 会话/限流/任务结果量小；noeviction 避免悄悄丢登录态
+      - --maxmemory
+      - 80mb
+      - --maxmemory-policy
+      - noeviction
+
+  qdrant:
+    mem_limit: 256m
+
+  elasticsearch:
+    mem_limit: 768m
+    environment:
+      - discovery.type=single-node
+      - xpack.security.enabled=false
+      - ES_JAVA_OPTS=-Xms256m -Xmx256m
+
+  backend:
+    mem_limit: 384m
+
+  worker:
+    mem_limit: 768m
+    command: celery -A app.celery_app worker --loglevel=info --concurrency=1 --max-tasks-per-child=20
+
+  frontend:
+    mem_limit: 64m
