@@ -21,6 +21,20 @@ EVAL_SET = [
 ]
 
 
+def summarize(total: int, hit_at_5: int, mrr: float, latencies: list[float]) -> dict:
+    """评测指标汇总。以"成功评测的样本数"为分母，避免全部失败时除零"""
+    success = len(latencies)
+    return {
+        "total": total,
+        "success": success,
+        "failed": total - success,
+        "hit_at_5": hit_at_5,
+        "hit_rate": hit_at_5 / success if success else 0.0,
+        "mrr": mrr / success if success else 0.0,
+        "avg_latency": sum(latencies) / success if success else 0.0,
+    }
+
+
 def evaluate():
     db = SessionLocal()
     total = len(EVAL_SET)
@@ -60,11 +74,16 @@ def evaluate():
 
     db.close()
 
+    stats = summarize(total, hit_at_5, mrr, latencies)
     print("\n" + "=" * 60)
-    print(f"评测样本数: {total}")
-    print(f"召回率@5:   {hit_at_5}/{total} = {hit_at_5/total:.0%}")
-    print(f"MRR:        {mrr/total:.3f}")
-    print(f"平均延迟:   {sum(latencies)/len(latencies):.2f}s")
+    print(f"评测样本数: {stats['total']}（成功 {stats['success']}，失败 {stats['failed']}）")
+    if not stats["success"]:
+        print("全部样本失败，指标无法计算（请检查 embedding / 检索服务）")
+        print("=" * 60)
+        return
+    print(f"召回率@5:   {stats['hit_at_5']}/{stats['success']} = {stats['hit_rate']:.0%}")
+    print(f"MRR:        {stats['mrr']:.3f}")
+    print(f"平均延迟:   {stats['avg_latency']:.2f}s")
     print("=" * 60)
 
 
