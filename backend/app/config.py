@@ -26,6 +26,7 @@ class Settings(BaseSettings):
     embed_api_key: str = ""
     embed_model: str = "text-embedding-3-small"
     embed_dim: int = 1536
+    embed_batch_size: int = 64      # 每次 embedding 请求的最大文本数
 
     # 检索
     chunk_size: int = 600
@@ -39,7 +40,7 @@ class Settings(BaseSettings):
 
     @model_validator(mode="after")
     def _check_chunking(self) -> "Settings":
-        """切块参数在启动期就校验，避免 overlap >= chunk_size 导致切块死循环"""
+        """切块与嵌入参数在启动期就校验，避免 overlap >= chunk_size 导致切块死循环"""
         if self.chunk_size <= 0:
             raise ValueError(f"CHUNK_SIZE 必须大于 0，当前为 {self.chunk_size}")
         if not 0 <= self.chunk_overlap < self.chunk_size:
@@ -47,6 +48,8 @@ class Settings(BaseSettings):
                 f"CHUNK_OVERLAP 必须满足 0 <= overlap < chunk_size，"
                 f"当前 overlap={self.chunk_overlap}, chunk_size={self.chunk_size}"
             )
+        if self.embed_batch_size <= 0:
+            raise ValueError(f"EMBED_BATCH_SIZE 必须大于 0，当前为 {self.embed_batch_size}")
         return self
 
     @property
