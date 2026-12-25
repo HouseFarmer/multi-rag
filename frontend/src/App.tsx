@@ -515,7 +515,9 @@ export default function App() {
         </div>
         <button onClick={() => setView("chat")}>💬 问答</button>
         <button onClick={() => setView("graph")}>🕸 知识图谱</button>
-        <button onClick={() => setView("admin")}>📊 管理后台</button>
+        {user.role === "admin" && (
+          <button onClick={() => setView("admin")}>📊 管理后台</button>
+        )}
         <button onClick={() => fileRef.current?.click()}>📄 上传文档</button>
         {user.role === "admin" && (
           <select
@@ -563,8 +565,10 @@ export default function App() {
                 {d.filename} · {STATUS_MAP[d.status] || d.status}
                 {d.status === "ready" && d.chunk_count > 0 && <span style={{ color: "#999" }}>({d.chunk_count}块)</span>}
               </span>
-              <button onClick={() => deleteDoc(d.doc_id, d.filename)}
-                style={{ background: "none", border: "none", color: "#e57373", cursor: "pointer", fontSize: 14, padding: 0 }} title="删除">✕</button>
+              {user.role === "admin" && (
+                <button onClick={() => deleteDoc(d.doc_id, d.filename)}
+                  style={{ background: "none", border: "none", color: "#e57373", cursor: "pointer", fontSize: 14, padding: 0 }} title="删除">✕</button>
+              )}
             </div>
           ))}
         </div>

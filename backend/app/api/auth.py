@@ -73,3 +73,10 @@ def current_user(authorization: str = Header(""), db: Session = Depends(get_db))
     # 续期
     _r.expire(f"sess:{token}", _TTL)
     return json.loads(raw)
+
+
+def require_admin(user: dict = Depends(current_user)) -> dict:
+    """依赖：在已登录基础上要求 admin 角色，非管理员返回 403"""
+    if user.get("role") != "admin":
+        raise HTTPException(status_code=403, detail="需要管理员权限")
+    return user
