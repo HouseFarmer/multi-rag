@@ -178,7 +178,8 @@ services:
     mem_limit: 256m
     logging: *default-logging
     healthcheck:
-      test: ["CMD-SHELL", "wget -q --spider http://localhost/ || exit 1"]
+      # 用 127.0.0.1 而不是 localhost：后者在容器里可能解析到 IPv6，造成误判 unhealthy
+      test: ["CMD-SHELL", "wget -q --spider http://127.0.0.1/ || exit 1"]
       interval: 30s
       timeout: 5s
       retries: 3
