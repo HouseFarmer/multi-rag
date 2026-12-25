@@ -130,3 +130,26 @@ class Conversation(Base):
     messages = Column(Text, default="[]")
     created_at = Column(DateTime, default=_now)
     updated_at = Column(DateTime, default=_now, onupdate=_now)
+
+
+class AuditLog(Base):
+    """操作审计：谁在什么时候对什么做了什么。
+
+    合规场景要求"失败/被拒绝的操作也要留痕"，因此写入走独立事务，
+    不与业务事务一起回滚（见 app/audit.py）。
+    """
+
+    __tablename__ = "audit_logs"
+    id = Column(UUID(as_uuid=True), primary_key=True, default=_uuid)
+    created_at = Column(DateTime, default=_now, index=True)
+    # 用户被删除后审计仍要可读，故存字符串而不是外键
+    actor_id = Column(String(64), nullable=True)
+    actor_username = Column(String(64), nullable=True, index=True)
+    action = Column(String(64), nullable=False, index=True)   # login_success / doc_delete ...
+    target_type = Column(String(32), nullable=True)           # document / user / session
+    target_id = Column(String(64), nullable=True)
+    result = Column(String(16), nullable=False, default="success")  # success / denied / failed
+    client_ip = Column(String(64), nullable=True)
+    # 与结构化日志的 trace id 对齐，可按 id 串起日志与审计
+    request_id = Column(String(32), nullable=True, index=True)
+    detail = Column(Text, nullable=True)                      # JSON 字符串

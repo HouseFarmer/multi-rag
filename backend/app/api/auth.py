@@ -16,6 +16,7 @@ from pydantic import BaseModel
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from .. import audit
 from ..config import settings
 from ..db import get_db
 from ..models import Dept, User
@@ -51,6 +52,13 @@ def login(req: LoginReq, request: Request = None, db: Session = Depends(get_db))
             "login_blocked",
             extra={"fields": {"username": req.username, "ip": ip, "retry_after": wait_seconds}},
         )
+        audit.record(
+            "login_blocked",
+            actor_username=req.username,
+            result="denied",
+            request=request,
+            retry_after=wait_seconds,
+        )
         raise HTTPException(
             status_code=429,
             detail=f"登录尝试过于频繁，请 {wait_seconds} 秒后再试",
@@ -61,6 +69,13 @@ def login(req: LoginReq, request: Request = None, db: Session = Depends(get_db))
     if not user or not verify_password(req.password, user.password_hash):
         record_login_failure(_r, req.username, ip)
         logger.warning("login_failed", extra={"fields": {"username": req.username, "ip": ip}})
+        audit.record(
+            "login_failed",
+            actor_username=req.username,
+            result="denied",
+            request=request,
+            reason="bad_credentials",
+        )
         raise HTTPException(status_code=401, detail="用户名或密码错误")
 
     reset_login_failures(_r, req.username)
@@ -84,6 +99,14 @@ def login(req: LoginReq, request: Request = None, db: Session = Depends(get_db))
     if user.dept_id:
         dept = db.get(Dept, user.dept_id)
         dept_name = dept.name if dept else None
+
+    audit.record(
+        "login_success",
+        user={"user_id": user.id, "username": user.username},
+        request=request,
+        role=user.role,
+    )
+
     return {
         "token": token,
         "username": user.username,
@@ -96,9 +119,19 @@ def login(req: LoginReq, request: Request = None, db: Session = Depends(get_db))
 
 
 @router.post("/logout")
-def logout(authorization: str = Header("")):
+def logout(authorization: str = Header(""), request: Request = None):
     token = authorization.replace("Bearer ", "")
-    _r.delete(f"sess:{token}")
+    key = f"sess:{token}"
+    username = None
+    raw = _r.get(key)
+    if raw:
+        try:
+            username = json.loads(raw).get("username")
+        except ValueError:
+            username = None
+    _r.delete(key)
+    if username:
+        audit.record("logout", actor_username=username, request=request)
     return {"ok": True}
 
 

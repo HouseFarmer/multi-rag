@@ -37,6 +37,7 @@ def _find_route(router, path: str, method: str) -> APIRoute:
         # 图谱 / 管理后台
         (graph.router, "/api/graph", "GET", "require_graph_read"),
         (admin.router, "/api/admin/audit", "GET", "require_audit_read"),
+        (admin.router, "/api/admin/audit-logs", "GET", "require_audit_read"),
         (admin.router, "/api/admin/health", "GET", "require_audit_read"),
         # 会话只按登录用户隔离自己的数据，用登录态即可，不设权限点
         (conversations.router, "/api/conversations", "GET", "current_user"),
