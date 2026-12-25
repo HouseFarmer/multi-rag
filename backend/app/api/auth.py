@@ -1,5 +1,4 @@
 """登录认证：Redis 会话存储（重启不掉登录）"""
-import hashlib
 import json
 import secrets
 
@@ -12,16 +11,13 @@ from sqlalchemy.orm import Session
 from ..config import settings
 from ..db import get_db
 from ..models import Dept, User
+from ..security import hash_password, needs_rehash, verify_password
 
 router = APIRouter(prefix="/api/auth", tags=["auth"])
 
 # Redis 会话（复用 Celery 的 Redis）
 _r = redis.Redis.from_url(settings.redis_url, decode_responses=True)
 _TTL = 86400  # 24h
-
-
-def _hash_pw(pw: str) -> str:
-    return hashlib.sha256(pw.encode()).hexdigest()
 
 
 class LoginReq(BaseModel):
@@ -32,8 +28,13 @@ class LoginReq(BaseModel):
 @router.post("/login")
 def login(req: LoginReq, db: Session = Depends(get_db)):
     user = db.scalars(select(User).where(User.username == req.username)).first()
-    if not user or user.password_hash != _hash_pw(req.password):
+    if not user or not verify_password(req.password, user.password_hash):
         raise HTTPException(status_code=401, detail="用户名或密码错误")
+
+    # 历史遗留的无盐 SHA-256 哈希，在登录成功后透明升级为新格式
+    if needs_rehash(user.password_hash):
+        user.password_hash = hash_password(req.password)
+        db.commit()
 
     token = secrets.token_hex(16)
     sess = {

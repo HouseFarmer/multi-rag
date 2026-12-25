@@ -21,7 +21,7 @@ app.add_middleware(
 def _ensure_columns_and_seed():
     """补全新增列（旧表）+ 种子部门/用户"""
     from .models import Dept, User
-    import hashlib
+    from .security import hash_password
 
     with engine.begin() as conn:
         # 补 User 新列（若不存在）
@@ -50,7 +50,7 @@ def _ensure_columns_and_seed():
             depts[name] = d
 
         def hpw(p: str) -> str:
-            return hashlib.sha256(p.encode()).hexdigest()
+            return hash_password(p)
 
         # 种子用户
         seed_users = [

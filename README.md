@@ -67,6 +67,11 @@ docker compose up -d --build
 | Elasticsearch | http://localhost:9201 |
 
 默认种子账号：`admin / admin123`（管理员）、`hr / hr123`、`finance / finance123`、`rd / rd123`。
+仅用于本地开发，部署前必须修改。
+
+口令以 PBKDF2-HMAC-SHA256（随机盐，600k 次迭代）散列存储，实现见
+`backend/app/security.py`。旧版本遗留的无盐 SHA-256 哈希仍可登录，并会在登录成功后
+自动升级为新格式。
 
 ## 测试
 
