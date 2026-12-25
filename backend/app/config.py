@@ -1,3 +1,4 @@
+from pydantic import model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -35,6 +36,18 @@ class Settings(BaseSettings):
 
     # 解析后端：light / mineru / docling
     parser_backend: str = "light"
+
+    @model_validator(mode="after")
+    def _check_chunking(self) -> "Settings":
+        """切块参数在启动期就校验，避免 overlap >= chunk_size 导致切块死循环"""
+        if self.chunk_size <= 0:
+            raise ValueError(f"CHUNK_SIZE 必须大于 0，当前为 {self.chunk_size}")
+        if not 0 <= self.chunk_overlap < self.chunk_size:
+            raise ValueError(
+                f"CHUNK_OVERLAP 必须满足 0 <= overlap < chunk_size，"
+                f"当前 overlap={self.chunk_overlap}, chunk_size={self.chunk_size}"
+            )
+        return self
 
     @property
     def cors_origins_list(self) -> list[str]:

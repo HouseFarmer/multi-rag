@@ -265,6 +265,11 @@ def chunk_texts(
     chunk_size: int = 600,
     overlap: int = 100,
 ) -> List[ParsedChunk]:
+    if chunk_size <= 0:
+        raise ValueError(f"chunk_size 必须大于 0，当前为 {chunk_size}")
+    # overlap 至少要能给滑动窗口留下 1 个字符的前进量，否则 start 不再增长会死循环
+    overlap = max(0, min(overlap, chunk_size - 1))
+
     out: List[ParsedChunk] = []
     for pc in parsed:
         text = pc.text.strip()
@@ -278,7 +283,7 @@ def chunk_texts(
             continue
         start = 0
         while start < len(text):
-            end = start + chunk_size
+            end = min(start + chunk_size, len(text))
             seg = text[start:end]
             if not _is_junk(seg):
                 out.append(
@@ -288,5 +293,9 @@ def chunk_texts(
                         bbox=pc.bbox,
                     )
                 )
+            # 已经取到尾部，直接结束，避免再补一个重复的尾巴块
+            if end >= len(text):
+                break
             start = end - overlap
     return out
+
