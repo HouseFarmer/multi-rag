@@ -187,7 +187,34 @@ BASE_URL=http://<公网IP> ADMIN_PASSWORD=<SEED_ADMIN_PASSWORD> ./scripts/smoke.
 30 3 * * * cd /opt/multi-rag && ./scripts/backup.sh >> /var/log/multirag-backup.log 2>&1
 ```
 
+Windows 服务器用等价脚本（产物完全一致）：
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts\backup.ps1
+# 每天 03:30 自动备份
+schtasks /Create /TN "multirag-backup" /TR "powershell -ExecutionPolicy Bypass -File D:\path\to\multi-rag\scripts\backup.ps1" /SC DAILY /ST 03:30 /RU SYSTEM
+```
+
+> `backup.ps1` 必须保存为 **UTF-8 with BOM**：PowerShell 5.1 对无 BOM 的 UTF-8 会按 GBK 读取，
+> 中文注释会乱码并导致解析失败（仓库内已是 BOM 版本，编辑时注意别被编辑器改回去）。
+
 备份包含 PostgreSQL（`pg_dump -Fc`）、`data/uploads`、Qdrant 与 ES 数据卷。
+
+恢复（Windows 示例，Linux 把反斜杠换成斜杠）：
+
+```powershell
+# 1) 先只起中间件
+docker compose --env-file .env.production -f docker-compose.prod.yml up -d postgres redis qdrant elasticsearch
+# 2) 恢复数据库
+cmd /c "docker exec -i multirag-prod-postgres pg_restore -U multirag -d multirag --clean --if-exists --no-owner < backups\pg-<时间戳>.dump"
+# 3) 恢复上传文件与向量/检索数据卷
+tar -xzf backups\uploads-<时间戳>.tar.gz -C .\data
+docker run --rm -v multirag_qdrantdata:/to -v "${PWD}\backups:/backup:ro" alpine sh -c "cd /to && tar xzf /backup/qdrant-<时间戳>.tar.gz"
+docker run --rm -v multirag_esdata:/to -v "${PWD}\backups:/backup:ro" alpine sh -c "cd /to && tar xzf /backup/es-<时间戳>.tar.gz"
+# 4) 起应用层并冒烟
+docker compose --env-file .env.production -f docker-compose.prod.yml up -d backend worker frontend
+powershell -ExecutionPolicy Bypass -File scripts\smoke.ps1
+```
 恢复顺序：先 `up -d` 起空栈 → 恢复 PG → 恢复 Qdrant/ES 卷 → 恢复 uploads → 重启 backend 与 worker。
 
 ### 5. 发版与回滚
