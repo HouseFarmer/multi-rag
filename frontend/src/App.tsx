@@ -518,7 +518,10 @@ export default function App() {
     fd.append("file", f);
     if (deptId) fd.append("dept_id", deptId);
     const r = await fetch("/api/documents/upload", { method: "POST", body: fd, headers: { Authorization: `Bearer ${user.token}` } });
-    if (r.ok) { loadDocs(); setTimeout(loadDocs, 2000); } else alert("上传失败");
+    if (r.ok) { loadDocs(); setTimeout(loadDocs, 2000); return; }
+    // 413（超大小上限）/ 400（类型不支持）要把后端原因告诉用户，而不是笼统的"上传失败"
+    const body = await r.json().catch(() => null);
+    alert(body?.detail ? `上传失败：${body.detail}` : "上传失败");
   };
 
   const newChat = () => {
