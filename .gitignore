@@ -26,6 +26,7 @@ htmlcov/
 node_modules/
 frontend/dist/
 frontend/.vite/
+*.tsbuildinfo
 
 # ---------- 编辑器 / 系统 ----------
 .vscode/
