@@ -22,6 +22,9 @@ class Settings(BaseSettings):
     # 可观测性
     service_name: str = "multi-rag-api"   # 日志/探活里标识服务，便于多服务检索
     log_level: str = "INFO"
+    # /metrics 访问令牌：留空表示不鉴权（内网直连 Prometheus 时方便）；
+    # 生产上把它设成随机串，Prometheus 用 authorization.bearer_token 抓取
+    metrics_token: str = ""
 
     # Celery 可靠性：长文档解析（docling）慢，给足时间但不允许无限挂死
     celery_soft_time_limit: int = 900     # 软超时 15min，任务可捕获做清理

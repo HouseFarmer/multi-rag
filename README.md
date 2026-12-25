@@ -125,10 +125,12 @@ docker compose up -d --build
 | 上传硬化 | 扩展名白名单、流式大小上限（默认 50MB）、文件名净化、失败清理半成品 | `app/api/documents.py` |
 | 任务可靠性 | 失败抛异常（不再伪装成功）、指数退避重试、`acks_late` + `reject_on_worker_lost`、软/硬超时 | `app/tasks.py`、`app/celery_app.py` |
 | 模型治理 | LLM/Embedding 超时与重试、上下文按字符上限截断、token 与耗时指标、LLM 失败降级为 SSE `error` 事件 | `app/llm.py`、`app/embedding.py` |
+| 指标保护 | 设置 `METRICS_TOKEN` 后 `/metrics` 要求 `Authorization: Bearer <token>`（常量时间比较）；留空则内网直连 | `app/api/ops.py` |
 
 相关环境变量：`MAX_UPLOAD_MB`、`ALLOWED_EXTENSIONS`、`LOGIN_MAX_ATTEMPTS`、`LOGIN_IP_MAX_ATTEMPTS`、
 `LOGIN_WINDOW_SECONDS`、`CELERY_SOFT_TIME_LIMIT`、`CELERY_TIME_LIMIT`、`CELERY_MAX_RETRIES`、
-`LLM_TIMEOUT`、`LLM_MAX_RETRIES`、`LLM_MAX_CONTEXT_CHARS`、`EMBED_TIMEOUT`、`EMBED_MAX_RETRIES`
+`LLM_TIMEOUT`、`LLM_MAX_RETRIES`、`LLM_MAX_CONTEXT_CHARS`、`EMBED_TIMEOUT`、`EMBED_MAX_RETRIES`、
+`METRICS_TOKEN`
 （默认值见 `.env.example`）。
 
 ## 测试

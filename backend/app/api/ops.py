@@ -9,12 +9,13 @@
 """
 from __future__ import annotations
 
+import secrets
 import time
 from typing import Callable
 
 import httpx
 import redis
-from fastapi import APIRouter
+from fastapi import APIRouter, Header, HTTPException
 from fastapi.responses import JSONResponse, Response
 from prometheus_client import CONTENT_TYPE_LATEST, generate_latest
 from sqlalchemy import create_engine, text
@@ -124,5 +125,18 @@ def ready() -> JSONResponse:
 
 
 @router.get("/metrics")
-def metrics() -> Response:
+def metrics(authorization: str = Header("")):
+    """Prometheus 抓取端点。
+
+    设置 METRICS_TOKEN 后要求 `Authorization: Bearer <token>`（比较用
+    ``secrets.compare_digest`` 防时序侧信道）；留空表示不鉴权，便于内网直连。
+    """
+    if settings.metrics_token:
+        expected = f"Bearer {settings.metrics_token}"
+        if not secrets.compare_digest(authorization, expected):
+            raise HTTPException(
+                status_code=401,
+                detail="需要有效的 metrics token",
+                headers={"WWW-Authenticate": "Bearer"},
+            )
     return Response(generate_latest(), media_type=CONTENT_TYPE_LATEST)

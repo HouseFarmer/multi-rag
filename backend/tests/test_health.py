@@ -78,3 +78,27 @@ def test_ready_returns_503_with_detail_when_dependency_down(client, monkeypatch)
     es = next(c for c in body["checks"] if c["name"] == "elasticsearch")
     assert es["ok"] is False
     assert "connection refused" in es["error"]
+
+
+# ---------- /metrics 访问控制 ----------
+
+def test_metrics_open_when_no_token_configured(client):
+    resp = client.get("/metrics")
+    assert resp.status_code == 200
+    assert "http_requests_total" in resp.text
+
+
+def test_metrics_requires_bearer_token_when_configured(client, monkeypatch):
+    monkeypatch.setattr(ops.settings, "metrics_token", "s3cret-token")
+
+    resp = client.get("/metrics")
+    assert resp.status_code == 401
+    assert resp.headers["WWW-Authenticate"] == "Bearer"
+
+    assert (
+        client.get("/metrics", headers={"Authorization": "Bearer wrong"}).status_code == 401
+    )
+
+    ok = client.get("/metrics", headers={"Authorization": "Bearer s3cret-token"})
+    assert ok.status_code == 200
+    assert "http_requests_total" in ok.text
