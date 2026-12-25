@@ -216,10 +216,41 @@ docker compose --env-file .env.production -f docker-compose.prod.yml -f docker-c
 代价：ES 检索变慢、同一时间只能解析一个文档、扫描件/大 PDF 仍可能失败
 （`.env.production` 里应设 `PARSER_BACKEND=light`）。内存额度可用 `PG_MEM` / `ES_MEM` / `WORKER_MEM` 等变量微调。
 
+### HTTPS
+
+前端同时监听 80（HTTP）与 8443（HTTPS），两边共用同一套 location 配置。证书从 `./data/certs/`
+只读挂载进容器，文件名为 `server.crt` / `server.key`。
+
+**只有 IP、没有域名** → 用自签证书（浏览器会提示不受信任，属正常）：
+
+```bash
+HOST_IP=<服务器公网IP> ./scripts/gen-selfsigned-cert.sh
+docker compose --env-file .env.production -f docker-compose.prod.yml up -d --build frontend
+```
+
+访问 `https://<IP>:8443`。证书 SAN 默认包含 `localhost`、`127.0.0.1` 与传入的 `HOST_IP`；
+内网可把 `data/certs/server.crt` 导入客户端受信任根证书来消除警告。
+
+**有域名后换正式证书**（不用改代码，只换两个文件）：
+
+```bash
+sudo certbot certonly --standalone -d rag.example.com     # 80 被占用时改用 DNS-01
+cp /etc/letsencrypt/live/rag.example.com/fullchain.pem data/certs/server.crt
+cp /etc/letsencrypt/live/rag.example.com/privkey.pem   data/certs/server.key
+docker compose --env-file .env.production -f docker-compose.prod.yml restart frontend
+```
+
+然后：`.env.production` 的 `CORS_ORIGINS` 改成 `https://rag.example.com`；想让 HTTPS 走标准端口就设
+`HTTPS_PORT=443`、`HTTP_PORT=80`（先确认这两个端口空闲）。Let's Encrypt 90 天有效，
+续期钩子示例：`certbot renew --deploy-hook "docker compose --env-file .env.production -f docker-compose.prod.yml restart frontend"`。
+
+**为什么现在不做 80→443 强跳**：HTTP 在 8080、HTTPS 在 8443，写死跳转会打到错误端口。
+域名 + 443 就绪后，在 `frontend/nginx.conf` 的 80 server 里加一行 `return 301 https://$host$request_uri;` 即可。
+
 ### 上线前必须知道的限制
 
-- **端口默认 8080**：80 常被同机其他服务占用（例如已有 RAGFlow），用 `HTTP_PORT=80` 可改回
-- **暂无 HTTPS**：只有 HTTP。有域名后加 443 server 块并挂证书、80 跳转 443，同时把 `CORS_ORIGINS` 换成域名
+- **端口默认 8080 / 8443**：80 与 443 常被同机其他服务占用（例如已有 RAGFlow），可用 `HTTP_PORT` / `HTTPS_PORT` 覆盖
+- **HTTPS 目前是自签证书**：链路已加密，但公网正式上线建议换成域名 + Let's Encrypt 证书（见上一节）
 - **API 单 worker**（`WEB_CONCURRENCY=1`）：`prometheus_client` 默认 registry 是进程内的，多 worker 会让指标分散；要扩并发需先启用 multiprocess 模式
 - **ES 关闭了鉴权**：只依赖「不映射端口」这一层隔离，不要把 9200 暴露到公网
 - **没有监控抓取**：Prometheus 抓 `http://<IP>/metrics`；设了 `METRICS_TOKEN` 需带 `Authorization: Bearer`
