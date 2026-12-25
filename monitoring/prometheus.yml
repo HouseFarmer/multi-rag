@@ -1,0 +1,43 @@
+# Prometheus 配置：抓应用指标 + 用 blackbox 探分层就绪
+# 抓取直接在 docker 网络内访问 backend:8000，不经过 Nginx，避免反向代理成为监控盲点
+
+global:
+  scrape_interval: 15s
+  evaluation_interval: 15s
+  external_labels:
+    service: multi-rag
+    env: production
+
+rule_files:
+  - /etc/prometheus/alerts.yml
+
+scrape_configs:
+  # 应用自身指标（需 Bearer token；token 由容器启动时写入 /tmp/metrics_token，宿主机不落明文）
+  - job_name: multi-rag-api
+    metrics_path: /metrics
+    authorization:
+      type: Bearer
+      credentials_file: /tmp/metrics_token
+    static_configs:
+      - targets: ["backend:8000"]
+        labels:
+          component: api
+
+  # 分层就绪探活：PG/Redis/Qdrant/ES 任一不可用，probe_success 立即变 0
+  - job_name: multi-rag-ready
+    metrics_path: /probe
+    params:
+      module: [http_2xx]
+    static_configs:
+      - targets: ["http://backend:8000/health/ready"]
+    relabel_configs:
+      - source_labels: [__address__]
+        target_label: __param_target
+      - source_labels: [__param_target]
+        target_label: instance
+      - target_label: __address__
+        replacement: blackbox-exporter:9115
+
+  - job_name: prometheus
+    static_configs:
+      - targets: ["localhost:9090"]
