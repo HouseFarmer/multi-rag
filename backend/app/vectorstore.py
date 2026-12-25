@@ -9,6 +9,7 @@ from qdrant_client.models import (
 )
 from elasticsearch import Elasticsearch
 
+from .access import AccessScope
 from .config import settings
 
 COLLECTION = "chunks"
@@ -69,37 +70,54 @@ def upsert_chunk(
 
 # ---------- 检索 ----------
 
-def search_vector(query_vec: list[float], dept_id: str | None, top_k: int) -> list[dict]:
-    # 权限：用户能看 = 自己部门的文档 + 公开(dept_id 为空)的文档
-    if dept_id:
-        flt = Filter(
+def _vector_filter(scope: AccessScope) -> Filter | None:
+    """Qdrant 过滤条件：只有 admin 才允许不加过滤（fail-closed）"""
+    if scope.unrestricted:
+        return None
+    if scope.dept_id:
+        # 自己部门 + 公开（dept_id 为空）
+        return Filter(
             should=[
-                {"key": "dept_id", "match": {"value": dept_id}},
+                {"key": "dept_id", "match": {"value": scope.dept_id}},
                 IsEmptyCondition(is_empty={"key": "dept_id"}),
             ]
         )
-    else:
-        flt = None
-    hits = qdrant.query_points(COLLECTION, query=query_vec, query_filter=flt, limit=top_k).points
+    # 受限且没有部门：只能看公开文档，绝不能退化成"不过滤"
+    return Filter(must=[IsEmptyCondition(is_empty={"key": "dept_id"})])
+
+
+def _bm25_dept_clause(scope: AccessScope) -> dict | None:
+    """ES 过滤子句：与 _vector_filter 语义保持一致"""
+    if scope.unrestricted:
+        return None
+    if scope.dept_id:
+        return {
+            "bool": {
+                "should": [
+                    {"term": {"dept_id": scope.dept_id}},
+                    {"bool": {"must_not": {"exists": {"field": "dept_id"}}}},
+                ],
+                "minimum_should_match": 1,
+            }
+        }
+    return {"bool": {"must_not": {"exists": {"field": "dept_id"}}}}
+
+
+def search_vector(query_vec: list[float], scope: AccessScope, top_k: int) -> list[dict]:
+    hits = qdrant.query_points(
+        COLLECTION, query=query_vec, query_filter=_vector_filter(scope), limit=top_k
+    ).points
     return [
         {**h.payload, "score": h.score, "source": "vector"}
         for h in hits
     ]
 
 
-def search_bm25(query_text: str, dept_id: str | None, top_k: int) -> list[dict]:
+def search_bm25(query_text: str, scope: AccessScope, top_k: int) -> list[dict]:
     must = [{"match": {"content": query_text}}]
-    if dept_id:
-        # should: 自己部门 OR 公开(dept_id 为空)
-        must.append({
-            "bool": {
-                "should": [
-                    {"term": {"dept_id": dept_id}},
-                    {"bool": {"must_not": {"exists": {"field": "dept_id"}}}},
-                ],
-                "minimum_should_match": 1,
-            }
-        })
+    clause = _bm25_dept_clause(scope)
+    if clause is not None:
+        must.append(clause)
     resp = es.search(index=COLLECTION, query={"bool": {"must": must}}, size=top_k)
     return [
         {**h["_source"], "score": h["_score"], "source": "bm25"}

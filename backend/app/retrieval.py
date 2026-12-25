@@ -4,6 +4,7 @@ import re
 from . import query_rewrite
 from . import reranker
 from . import vectorstore as vs
+from .access import AccessScope
 from .config import settings
 
 
@@ -31,11 +32,11 @@ def compute_confidence(candidates: list[dict]) -> float:
     return round(max(0.0, min(1.0, top.get("rerank_score", 0.0))), 2)
 
 
-def hybrid_retrieve(question: str, query_vec: list[float], dept_id: str | None) -> list[dict]:
+def hybrid_retrieve(question: str, query_vec: list[float], scope: AccessScope) -> list[dict]:
     """多路召回：原查询向量 + Multi-Query 改写向量 + BM25 -> RRF 融合 -> Cross-encoder 精排"""
     # 1. 原查询召回
-    v_main = vs.search_vector(query_vec, dept_id, settings.top_k_vector)
-    b_main = vs.search_bm25(question, dept_id, settings.top_k_bm25)
+    v_main = vs.search_vector(query_vec, scope, settings.top_k_vector)
+    b_main = vs.search_bm25(question, scope, settings.top_k_bm25)
 
     # 2. Multi-Query 改写召回（扩大召回面）
     extra_vec_lists = []
@@ -46,8 +47,8 @@ def hybrid_retrieve(question: str, query_vec: list[float], dept_id: str | None) 
         for q in queries[1:]:  # 跳过原问题
             try:
                 vq = embed_query(q)
-                extra_vec_lists.append(vs.search_vector(vq, dept_id, 5))
-                extra_bm25_lists.append(vs.search_bm25(q, dept_id, 5))
+                extra_vec_lists.append(vs.search_vector(vq, scope, 5))
+                extra_bm25_lists.append(vs.search_bm25(q, scope, 5))
             except Exception:
                 pass
     except Exception:

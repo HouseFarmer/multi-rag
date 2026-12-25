@@ -7,6 +7,7 @@ from pydantic import BaseModel
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from ..access import scope_for
 from ..db import get_db
 from ..embedding import embed_query
 from ..llm import answer_stream
@@ -19,22 +20,19 @@ router = APIRouter(prefix="/api/qa", tags=["qa"])
 
 class AskReq(BaseModel):
     question: str
-    dept_id: str | None = None  # 优先用登录用户部门；为空时表示不过滤
+    dept_id: str | None = None  # 仅记录用途；实际可见范围一律以登录用户为准
 
 
 @router.post("/ask")
 def ask(req: AskReq, user: dict = Depends(current_user), db: Session = Depends(get_db)):
-    # 权限隔离：以登录用户部门为准（admin/all 部门不过滤）
-    user_dept = user.get("dept_id")
-    dept_filter = None
-    if user.get("role") != "admin" and user_dept and user_dept != "all":
-        dept_filter = user_dept
+    # 权限隔离：可见范围只由登录用户决定；拿不到部门时只检索公开文档（fail-closed）
+    scope = scope_for(user)
 
     # 1. 向量化问题
     qvec = embed_query(req.question)
 
     # 2. 混合检索（带部门权限过滤）
-    candidates = hybrid_retrieve(req.question, qvec, dept_filter)
+    candidates = hybrid_retrieve(req.question, qvec, scope)
     # 整体置信度：取第一条候选的置信度
     overall_conf = candidates[0].get("confidence", 0.0) if candidates else 0.0
 

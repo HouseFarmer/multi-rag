@@ -1,9 +1,11 @@
 """知识图谱可视化接口"""
 from fastapi import APIRouter, Depends, Query
+from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
 
+from ..access import scope_for
 from ..db import get_db
-from ..graph import get_graph
+from ..models import Document, KGEdge
 from .auth import current_user
 
 router = APIRouter(prefix="/api/graph", tags=["graph"])
@@ -16,14 +18,14 @@ def graph(
     user: dict = Depends(current_user),
 ):
     """返回知识图谱 nodes/edges（admin 看全部，普通用户只看自己部门+公开）"""
-    from ..models import Document, KGEdge
-
     q = db.query(KGEdge)
-    # 权限过滤：普通用户只能看 自己部门 + 公开 文档的三元组
-    if user.get("dept_id") and user.get("role") != "admin":
-        allowed_ids = [str(d.id) for d in db.query(Document.id).filter(
-            (Document.dept_id == user["dept_id"]) | (Document.dept_id.is_(None))
-        ).all()]
+    scope = scope_for(user)
+    if scope.restricted:
+        # 受限用户：本部门 + 公开文档；没有部门时只看公开，不能退化成"不过滤"
+        cond = Document.dept_id.is_(None)
+        if scope.dept_id:
+            cond = or_(Document.dept_id == scope.dept_id, Document.dept_id.is_(None))
+        allowed_ids = db.scalars(select(Document.id).where(cond)).all()
         if not allowed_ids:
             return {"nodes": [], "edges": []}
         q = q.filter(KGEdge.doc_id.in_(allowed_ids))
