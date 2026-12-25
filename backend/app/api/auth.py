@@ -1,6 +1,7 @@
 """登录认证：Redis 会话存储（重启不掉登录）"""
 import json
 import secrets
+import time
 
 import redis
 from fastapi import APIRouter, Depends, Header, HTTPException
@@ -17,7 +18,8 @@ router = APIRouter(prefix="/api/auth", tags=["auth"])
 
 # Redis 会话（复用 Celery 的 Redis）
 _r = redis.Redis.from_url(settings.redis_url, decode_responses=True)
-_TTL = 86400  # 24h
+_TTL = 86400                    # 闲置 24h 过期（每次请求续期）
+_ABSOLUTE_TTL = 7 * 86400       # 绝对有效期 7 天，续期也不能超过
 
 
 class LoginReq(BaseModel):
@@ -42,6 +44,7 @@ def login(req: LoginReq, db: Session = Depends(get_db)):
         "username": user.username,
         "dept_id": str(user.dept_id) if user.dept_id else None,
         "role": user.role,
+        "issued_at": int(time.time()),  # 绝对有效期起点
     }
     _r.setex(f"sess:{token}", _TTL, json.dumps(sess))
 
@@ -68,12 +71,21 @@ def logout(authorization: str = Header("")):
 def current_user(authorization: str = Header(""), db: Session = Depends(get_db)) -> dict:
     """依赖：从 header 解析当前登录用户（Redis 查会话）"""
     token = authorization.replace("Bearer ", "")
-    raw = _r.get(f"sess:{token}")
+    key = f"sess:{token}"
+    raw = _r.get(key)
     if not raw:
         raise HTTPException(status_code=401, detail="未登录或登录已过期")
-    # 续期
-    _r.expire(f"sess:{token}", _TTL)
-    return json.loads(raw)
+
+    sess = json.loads(raw)
+    # 绝对有效期：闲置续期不能把会话无限延长
+    issued_at = int(sess.get("issued_at") or 0)
+    if time.time() - issued_at > _ABSOLUTE_TTL:
+        _r.delete(key)
+        raise HTTPException(status_code=401, detail="登录已过期，请重新登录")
+
+    _r.expire(key, _TTL)  # 闲置续期
+    sess.pop("issued_at", None)
+    return sess
 
 
 def require_admin(user: dict = Depends(current_user)) -> dict:
