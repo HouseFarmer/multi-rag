@@ -5,6 +5,7 @@
 """
 import time
 
+from app.access import AccessScope
 from app.db import SessionLocal
 from app.embedding import embed_query
 from app.retrieval import hybrid_retrieve
@@ -35,7 +36,7 @@ def evaluate():
         t0 = time.time()
         try:
             qvec = embed_query(q)
-            top = hybrid_retrieve(q, qvec, None)
+            top = hybrid_retrieve(q, qvec, AccessScope(unrestricted=True))
             latency = time.time() - t0
             latencies.append(latency)
 
