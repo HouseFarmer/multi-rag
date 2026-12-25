@@ -7,13 +7,18 @@ from sqlalchemy.orm import Session
 
 from ..db import get_db
 from ..models import Document, DocStatus, QAEvent
-from .auth import require_admin
+from ..permissions import Permission
+from .auth import require_permission
 
 router = APIRouter(prefix="/api/admin", tags=["admin"])
 
 
 @router.get("/audit")
-def audit_logs(limit: int = 50, db: Session = Depends(get_db), user: dict = Depends(require_admin)):
+def audit_logs(
+    limit: int = 50,
+    db: Session = Depends(get_db),
+    user: dict = Depends(require_permission(Permission.AUDIT_READ)),
+):
     rows = db.scalars(
         select(QAEvent).order_by(QAEvent.created_at.desc()).limit(limit)
     ).all()
@@ -30,7 +35,10 @@ def audit_logs(limit: int = 50, db: Session = Depends(get_db), user: dict = Depe
 
 
 @router.get("/health")
-def knowledge_health(db: Session = Depends(get_db), user: dict = Depends(require_admin)):
+def knowledge_health(
+    db: Session = Depends(get_db),
+    user: dict = Depends(require_permission(Permission.AUDIT_READ)),
+):
     """知识库健康度：文档总量 / 就绪量 / 失败量 / 过期文档 / 低反馈 badcase"""
     total = db.scalar(select(func.count(Document.id))) or 0
     ready = db.scalar(select(func.count(Document.id)).where(Document.status == DocStatus.READY)) or 0

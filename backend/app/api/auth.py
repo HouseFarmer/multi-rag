@@ -1,7 +1,14 @@
-"""登录认证：Redis 会话存储（重启不掉登录）"""
+"""登录认证：Redis 会话存储（重启不掉登录）+ RBAC 鉴权依赖。
+
+鉴权分两层：
+- ``current_user``：只回答"是谁"，并把该角色的权限点算好挂到会话上（``perms``）
+- ``require_permission(Permission.X)``：回答"能不能做这件事"
+数据范围（部门隔离）见 ``app/access.py``，与权限点正交。
+"""
 import json
 import secrets
 import time
+from typing import Callable
 
 import redis
 from fastapi import APIRouter, Depends, Header, HTTPException
@@ -12,6 +19,7 @@ from sqlalchemy.orm import Session
 from ..config import settings
 from ..db import get_db
 from ..models import Dept, User
+from ..permissions import Permission, has_permission, permission_values
 from ..security import hash_password, needs_rehash, verify_password
 
 router = APIRouter(prefix="/api/auth", tags=["auth"])
@@ -58,6 +66,8 @@ def login(req: LoginReq, db: Session = Depends(get_db)):
         "dept_id": str(user.dept_id) if user.dept_id else None,
         "dept_name": dept_name,
         "role": user.role,
+        # 前端按权限点决定显示哪些入口，不再自己判断 role === "admin"
+        "perms": permission_values(user.role),
     }
 
 
@@ -85,11 +95,27 @@ def current_user(authorization: str = Header(""), db: Session = Depends(get_db))
 
     _r.expire(key, _TTL)  # 闲置续期
     sess.pop("issued_at", None)
+    # 权限点按角色现算：调整角色后不必等用户重新登录，也不会用到会话里的过期授权
+    sess["perms"] = permission_values(sess.get("role"))
     return sess
 
 
-def require_admin(user: dict = Depends(current_user)) -> dict:
-    """依赖：在已登录基础上要求 admin 角色，非管理员返回 403"""
-    if user.get("role") != "admin":
-        raise HTTPException(status_code=403, detail="需要管理员权限")
+@router.get("/me")
+def me(user: dict = Depends(current_user)):
+    """当前登录用户（含权限点）。前端刷新页面时拉一次，避免沿用旧的权限快照"""
     return user
+
+
+def require_permission(permission: Permission) -> Callable[..., dict]:
+    """依赖工厂：接口声明自己需要哪个权限点，角色只负责打包权限点。
+
+    依赖函数自带可读名字（``require_doc_delete``），便于测试断言路由守卫。
+    """
+
+    def dependency(user: dict = Depends(current_user)) -> dict:
+        if not has_permission(user, permission):
+            raise HTTPException(status_code=403, detail=f"缺少权限：{permission.value}")
+        return user
+
+    dependency.__name__ = "require_" + permission.value.replace(":", "_")
+    return dependency
