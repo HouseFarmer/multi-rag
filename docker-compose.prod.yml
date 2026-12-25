@@ -1,12 +1,13 @@
 # 生产部署（单机）：
-#   1) cp .env.production.example .env 并填好密钥
-#   2) docker compose -f docker-compose.prod.yml up -d --build
+#   1) cp .env.production.example .env.production 并填好密钥
+#   2) docker compose --env-file .env.production -f docker-compose.prod.yml up -d --build
 #
 # 与 docker-compose.yml（本地开发）的区别：
 #   - 后端不用 --reload；前端用 Nginx 托管静态产物并反代 /api（同域，无 CORS 问题）
 #   - 只对外暴露 80，PG/Redis/Qdrant/ES 均只在内网可达
 #   - Redis 开 AOF 并持久化：重启不会把所有人的登录态、限流计数、任务结果清空
 #   - 所有服务带 restart 策略、内存上限、日志轮转（避免 json 日志把磁盘写满）
+#   - 服务读取的 env 文件默认 .env.production，可用 APP_ENV_FILE 覆盖，避免与开发 .env 混用
 name: multirag-prod
 
 x-logging: &default-logging
@@ -24,6 +25,12 @@ x-backend-env: &backend-env
   # 首次部署若镜像内没有模型缓存，把这两项改为 0 让 worker 启动时下载
   HF_HUB_OFFLINE: "${HF_HUB_OFFLINE:-1}"
   TRANSFORMERS_OFFLINE: "${TRANSFORMERS_OFFLINE:-1}"
+  # 数值项兜底：.env.production 里留空时用默认值，避免 pydantic 解析空串直接启动失败
+  LLM_TIMEOUT: "${LLM_TIMEOUT:-60}"
+  EMBED_BATCH_SIZE: "${EMBED_BATCH_SIZE:-64}"
+  EMBED_TIMEOUT: "${EMBED_TIMEOUT:-30}"
+  CHUNK_SIZE: "${CHUNK_SIZE:-600}"
+  CHUNK_OVERLAP: "${CHUNK_OVERLAP:-100}"
 
 services:
   postgres:
@@ -36,7 +43,7 @@ services:
       POSTGRES_DB: ${POSTGRES_DB:-multirag}
     volumes:
       - pgdata:/var/lib/postgresql/data
-    mem_limit: ${PG_MEM:-1g}
+    mem_limit: 1g
     logging: *default-logging
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-multirag} -d ${POSTGRES_DB:-multirag}"]
@@ -52,7 +59,7 @@ services:
     command: ["redis-server", "--appendonly", "yes", "--appendfsync", "everysec"]
     volumes:
       - redisdata:/data
-    mem_limit: ${REDIS_MEM:-512m}
+    mem_limit: 512m
     logging: *default-logging
     healthcheck:
       test: ["CMD", "redis-cli", "ping"]
@@ -66,7 +73,7 @@ services:
     restart: unless-stopped
     volumes:
       - qdrantdata:/qdrant/storage
-    mem_limit: ${QDRANT_MEM:-1g}
+    mem_limit: 1g
     logging: *default-logging
 
   elasticsearch:
@@ -77,10 +84,10 @@ services:
       - discovery.type=single-node
       # 未映射端口，只在私有 docker 网络内可达；若要跨主机访问必须开启 xpack.security
       - xpack.security.enabled=false
-      - ES_JAVA_OPTS=${ES_JAVA_OPTS:--Xms1g -Xmx1g}
+      - ES_JAVA_OPTS=-Xms1g -Xmx1g
     volumes:
       - esdata:/usr/share/elasticsearch/data
-    mem_limit: ${ES_MEM:-2g}
+    mem_limit: 2g
     logging: *default-logging
     healthcheck:
       test: ["CMD-SHELL", "curl -s http://localhost:9200/_cluster/health | grep -q '\"status\":\"green\"\\|\"status\":\"yellow\"'"]
@@ -92,7 +99,7 @@ services:
     build: ./backend
     container_name: multirag-prod-backend
     restart: unless-stopped
-    env_file: .env
+    env_file: ${APP_ENV_FILE:-.env.production}
     environment:
       <<: *backend-env
     volumes:
@@ -121,7 +128,7 @@ services:
         condition: service_started
       elasticsearch:
         condition: service_healthy
-    mem_limit: ${BACKEND_MEM:-2g}
+    mem_limit: 2g
     logging: *default-logging
     healthcheck:
       test: ["CMD-SHELL", "curl -fsS http://localhost:8000/health/live || exit 1"]
@@ -136,12 +143,14 @@ services:
     build: ./backend
     container_name: multirag-prod-worker
     restart: unless-stopped
-    env_file: .env
+    env_file: ${APP_ENV_FILE:-.env.production}
     environment:
       <<: *backend-env
+      # 模型缓存挂到 ./data/hf-cache，镜像重建不会丢（HF_HUB_OFFLINE=1 时必须能找到）
+      HF_HOME: /data/hf-cache
     volumes:
       - ./data:/data
-    command: celery -A app.celery_app worker --loglevel=info --concurrency=${CELERY_CONCURRENCY:-2}
+    command: celery -A app.celery_app worker --loglevel=info --concurrency=2
     depends_on:
       postgres:
         condition: service_healthy
@@ -151,7 +160,7 @@ services:
         condition: service_started
       elasticsearch:
         condition: service_healthy
-    mem_limit: ${WORKER_MEM:-4g}
+    mem_limit: 4g
     logging: *default-logging
 
   frontend:
@@ -161,11 +170,12 @@ services:
     container_name: multirag-prod-frontend
     restart: unless-stopped
     ports:
-      - "80:80"
+      # 80 常被同机其他服务占用（例如已有 RAGFlow），默认用 8080，可用 HTTP_PORT 覆盖
+      - "${HTTP_PORT:-8080}:80"
     depends_on:
       backend:
         condition: service_healthy
-    mem_limit: ${FRONTEND_MEM:-256m}
+    mem_limit: 256m
     logging: *default-logging
     healthcheck:
       test: ["CMD-SHELL", "wget -q --spider http://localhost/ || exit 1"]
