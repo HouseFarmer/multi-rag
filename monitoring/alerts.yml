@@ -1,0 +1,97 @@
+# 告警规则：全部基于本项目真实暴露的指标
+# 浏览器打开 http://127.0.0.1:9090/alerts 可看到规则与触发状态
+groups:
+  - name: multi-rag-availability
+    rules:
+      - alert: MultiRagInstanceDown
+        expr: up{job="multi-rag-api"} == 0
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: "API 指标端点不可达"
+          description: "backend:8000/metrics 连续 1 分钟抓取失败，检查容器状态与 backend 日志"
+
+      - alert: MultiRagNotReady
+        expr: probe_success{job="multi-rag-ready"} == 0
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: "/health/ready 未就绪"
+          description: "一或多个依赖（PG/Redis/Qdrant/ES）不可用，访问 /health/ready 查看明细与耗时"
+
+  - name: multi-rag-api-slo
+    rules:
+      - alert: MultiRagHigh5xxRate
+        expr: |
+          sum(rate(http_requests_total{status=~"5.."}[5m]))
+          /
+          clamp_min(sum(rate(http_requests_total[5m])), 0.001)
+          > 0.05
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "5xx 比例超过 5%"
+          description: "近 5 分钟 5xx 占比 {{ $value | humanizePercentage }}，查看 backend 日志中的 request_id 与堆栈"
+
+      - alert: MultiRagSlowRequests
+        expr: |
+          histogram_quantile(
+            0.95,
+            sum(rate(http_request_duration_seconds_bucket[5m])) by (le)
+          ) > 2
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "HTTP P95 延迟超过 2s"
+          description: "当前 P95 = {{ $value }}s，优先排查检索与 LLM 环节"
+
+      - alert: MultiRagRetrievalSlow
+        expr: |
+          histogram_quantile(
+            0.95,
+            sum(rate(retrieval_duration_seconds_bucket[5m])) by (le)
+          ) > 3
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "检索 P95 超过 3s"
+          description: "向量/BM25 检索变慢，检查 Qdrant、ES 状态与 top_k 配置"
+
+  - name: multi-rag-pipeline
+    rules:
+      - alert: MultiRagCeleryTaskFailed
+        expr: increase(celery_tasks_total{status="error"}[10m]) > 0
+        labels:
+          severity: warning
+        annotations:
+          summary: "文档解析任务最终失败"
+          description: "10 分钟内有 {{ $value }} 次任务失败，查看 documents.error_message 与 worker 日志"
+
+      - alert: MultiRagCeleryRetrying
+        expr: increase(celery_tasks_total{status="retry"}[10m]) > 3
+        labels:
+          severity: info
+        annotations:
+          summary: "任务重试频繁"
+          description: "10 分钟内重试 {{ $value }} 次，通常是嵌入接口或向量库不稳定"
+
+      - alert: MultiRagEmbeddingErrors
+        expr: increase(embedding_requests_total{status="error"}[10m]) > 0
+        labels:
+          severity: warning
+        annotations:
+          summary: "Embedding 调用失败"
+          description: "10 分钟内失败 {{ $value }} 次，检查 EMBED_BASE_URL 与配额"
+
+      - alert: MultiRagLlmErrors
+        expr: increase(llm_calls_total{status="error"}[10m]) > 3
+        labels:
+          severity: warning
+        annotations:
+          summary: "LLM 调用失败偏多"
+          description: "10 分钟内失败 {{ $value }} 次，用户会看到 SSE error 事件"

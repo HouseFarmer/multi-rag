@@ -226,6 +226,38 @@ git pull && docker compose --env-file .env.production -f docker-compose.prod.yml
 git checkout <上一个提交> && docker compose --env-file .env.production -f docker-compose.prod.yml up -d --build
 ```
 
+### 6. 监控（可选叠加，不影响主服务）
+
+```bash
+docker compose --env-file .env.production -f docker-compose.prod.yml -f docker-compose.monitoring.yml up -d
+```
+
+- 面板：**http://127.0.0.1:9090**（只绑本机，不对公网开口）
+- 抓取两个维度：
+  - `backend:8000/metrics` —— 容器内网直连，不经 Nginx，避免反向代理成为监控盲点
+  - `blackbox-exporter` 探 `/health/ready` —— PG/Redis/Qdrant/ES 任一挂掉，`probe_success` 立刻变 0
+- `METRICS_TOKEN` 由 compose 从 `.env.production` 注入容器环境，启动时写入容器内 `/tmp`，
+  **宿主机不落任何明文凭据文件**
+- 告警规则在 `monitoring/alerts.yml`，共 9 条：
+
+| 告警 | 触发条件 | 级别 |
+| --- | --- | --- |
+| MultiRagInstanceDown | 指标端点抓取失败 1 分钟 | critical |
+| MultiRagNotReady | `/health/ready` 非 2xx 持续 2 分钟 | critical |
+| MultiRagHigh5xxRate | 5xx 占比 > 5%（5 分钟） | warning |
+| MultiRagSlowRequests | HTTP P95 > 2s（10 分钟） | warning |
+| MultiRagRetrievalSlow | 检索 P95 > 3s（10 分钟） | warning |
+| MultiRagCeleryTaskFailed | 10 分钟内解析任务最终失败 | warning |
+| MultiRagCeleryRetrying | 10 分钟内重试 > 3 次 | info |
+| MultiRagEmbeddingErrors | 10 分钟内 Embedding 失败 | warning |
+| MultiRagLlmErrors | 10 分钟内 LLM 失败 > 3 次 | warning |
+
+**告警演练**：`docker stop multirag-prod-backend`，约 1 分钟后 `MultiRagInstanceDown` 与
+`MultiRagNotReady` 进入 firing（`http://127.0.0.1:9090/alerts` 可见），`docker start` 后自动恢复。
+
+**告警外发**：当前只落在 Prometheus 的 `/alerts` 页面。要推到企业微信/邮件，再起一个 Alertmanager
+并把 webhook 指向群机器人即可，告警规则不用改。
+
 ### 内存不够时（2C2G 小机器）
 
 全栈建议 8G（worker 解析 PDF 峰值 2G+，ES 单节点 1G+）。2C2G 必须先加 swap 并叠加瘦身配置：
@@ -280,7 +312,8 @@ docker compose --env-file .env.production -f docker-compose.prod.yml restart fro
 - **HTTPS 目前是自签证书**：链路已加密，但公网正式上线建议换成域名 + Let's Encrypt 证书（见上一节）
 - **API 单 worker**（`WEB_CONCURRENCY=1`）：`prometheus_client` 默认 registry 是进程内的，多 worker 会让指标分散；要扩并发需先启用 multiprocess 模式
 - **ES 关闭了鉴权**：只依赖「不映射端口」这一层隔离，不要把 9200 暴露到公网
-- **没有监控抓取**：Prometheus 抓 `http://<IP>/metrics`；设了 `METRICS_TOKEN` 需带 `Authorization: Bearer`
+- **没有监控抓取**：默认不启动监控栈；需要时用 `-f docker-compose.monitoring.yml` 叠加启动（见上节）。
+  Prometheus 抓 `http://<IP>/metrics`；设了 `METRICS_TOKEN` 需带 `Authorization: Bearer`
 - **没有 Alembic**：schema 变更靠启动期 `create_all` + 补列，动表结构前务必先备份
 - 上传文件与 `data/` 同盘，容量与权限要提前规划（建议单独挂一块数据盘到 `./data`）
 

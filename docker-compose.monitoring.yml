@@ -1,0 +1,52 @@
+# 监控栈（叠加在 docker-compose.prod.yml 之上）：
+#   docker compose --env-file .env.production -f docker-compose.prod.yml -f docker-compose.monitoring.yml up -d
+#
+# Prometheus 面板只监听 127.0.0.1:9090，不对公网开口；告警规则见 monitoring/alerts.yml
+
+x-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: "20m"
+    max-file: "3"
+
+services:
+  prometheus:
+    image: prom/prometheus:v3.1.0
+    container_name: multirag-prometheus
+    restart: unless-stopped
+    # 抓取 /metrics 需要 Bearer token：由 compose 从 .env.production 注入环境变量，
+    # 启动时写进容器内临时文件（宿主机不落明文），配置里用 credentials_file 读取
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        echo -n "$$METRICS_TOKEN" > /tmp/metrics_token
+        exec /bin/prometheus \
+          --config.file=/etc/prometheus/prometheus.yml \
+          --storage.tsdb.path=/prometheus \
+          --storage.tsdb.retention.time=15d \
+          --web.enable-lifecycle
+    environment:
+      METRICS_TOKEN: ${METRICS_TOKEN}
+    volumes:
+      - ./monitoring/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./monitoring/alerts.yml:/etc/prometheus/alerts.yml:ro
+      - prometheusdata:/prometheus
+    ports:
+      # 只绑本机：看板不需要暴露到公网
+      - "127.0.0.1:9090:9090"
+    mem_limit: 512m
+    logging: *default-logging
+    depends_on:
+      - backend
+
+  blackbox-exporter:
+    image: prom/blackbox-exporter:v0.25.0
+    container_name: multirag-blackbox
+    restart: unless-stopped
+    # 探针只应被 Prometheus 调用，不映射端口
+    mem_limit: 64m
+    logging: *default-logging
+
+volumes:
+  prometheusdata:
+    name: multirag_prometheusdata
