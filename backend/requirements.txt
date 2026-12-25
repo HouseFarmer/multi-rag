@@ -35,6 +35,9 @@ python-pptx==1.0.2
 # 工具
 tenacity==9.0.0
 
+# 可观测性（/metrics 暴露 Prometheus 指标）
+prometheus-client==0.21.1
+
 # ====================================================================
 # 解析后端依赖（按 .env 的 PARSER_BACKEND 选择）：
 #   light   : 用上面已装的 pypdf/pdfplumber/python-docx/openpyxl/python-pptx

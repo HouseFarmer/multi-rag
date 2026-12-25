@@ -10,6 +10,10 @@ class Settings(BaseSettings):
     cors_origins: str = "http://localhost:5173"
     upload_dir: str = "/data/uploads"
 
+    # 可观测性
+    service_name: str = "multi-rag-api"   # 日志/探活里标识服务，便于多服务检索
+    log_level: str = "INFO"
+
     # 数据库 / 中间件
     database_url: str = "postgresql+psycopg://multirag:multirag@postgres:5432/multirag"
     redis_url: str = "redis://redis:6379/0"
