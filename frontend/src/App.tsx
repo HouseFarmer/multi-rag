@@ -284,7 +284,7 @@ function LoginPage({ onLogin }: { onLogin: (u: any) => void }) {
           登录
         </button>
         <div style={{ marginTop: 16, fontSize: 12, color: "#aaa" }}>
-          测试账号：admin/admin123 · hr/hr123 · finance/finance123 · rd/rd123
+          测试账号：admin / hr / finance / rd（口令见 .env 的 SEED_*_PASSWORD）
         </div>
       </div>
     </div>

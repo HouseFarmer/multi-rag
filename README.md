@@ -49,6 +49,7 @@ multi-rag/
 ```bash
 cp .env.example .env
 # 必填：POSTGRES_PASSWORD（不填 docker compose 会直接报错，没有弱口令默认值）
+# 必填：SEED_ADMIN_PASSWORD / SEED_HR_PASSWORD（不设则不创建对应账号）
 # 另外填入 LLM_API_KEY / EMBED_API_KEY / APP_SECRET
 # 生成口令示例：openssl rand -base64 24
 ```
@@ -72,8 +73,10 @@ docker compose up -d --build
 | 健康检查 | http://localhost:8000/health |
 | Elasticsearch | http://localhost:9201 |
 
-默认种子账号：`admin / admin123`（管理员）、`hr / hr123`、`finance / finance123`、`rd / rd123`。
-仅用于本地开发，部署前必须修改。
+种子账号：`admin`（管理员）、`hr`、`finance`、`rd`。
+**仓库不提供任何默认口令**，口令由 `.env` 的 `SEED_<账号>_PASSWORD` 决定：
+未设置的账号不会被创建，设置后每次重启 backend 都会把该账号口令重置为该值
+（改口令 = 改 `.env` + `docker compose restart backend`）。
 
 口令以 PBKDF2-HMAC-SHA256（随机盐，600k 次迭代）散列存储，实现见
 `backend/app/security.py`。旧版本遗留的无盐 SHA-256 哈希仍可登录，并会在登录成功后
