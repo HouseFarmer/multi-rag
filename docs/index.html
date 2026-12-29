@@ -1,0 +1,436 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>易宇超 · 产品作品集｜企业知识库智能问答</title>
+<meta name="description" content="易宇超的产品作品集：从 PRD、竞品分析到原型线框，完整呈现一个企业知识库问答系统的产品设计与取舍。">
+<style>
+:root{
+  --paper:#FAF8F3;
+  --paper-2:#F2EEE5;
+  --ink:#1B1A17;
+  --ink-2:#4A463E;
+  --muted:#77716A;
+  --rule:#DDD6C9;
+  --rule-strong:#1B1A17;
+  --accent:#B8402A;
+  --accent-soft:#F3E1DB;
+  --ok:#256B4C;
+  --serif:"Noto Serif SC","Songti SC","Source Han Serif SC",Georgia,"Times New Roman",serif;
+  --sans:"PingFang SC","Microsoft YaHei","Helvetica Neue",Arial,sans-serif;
+  --mono:"JetBrains Mono","SFMono-Regular",Consolas,"Courier New",monospace;
+  --w:1080px;
+}
+@media (prefers-color-scheme: dark){
+  :root{
+    --paper:#161513;
+    --paper-2:#1F1D1A;
+    --ink:#EDE8DF;
+    --ink-2:#C9C2B6;
+    --muted:#979083;
+    --rule:#39352F;
+    --rule-strong:#EDE8DF;
+    --accent:#E0704F;
+    --accent-soft:#3A211A;
+    --ok:#6FB894;
+  }
+}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth}
+body{
+  margin:0;
+  background:var(--paper);
+  color:var(--ink);
+  font:400 16px/1.75 var(--sans);
+  -webkit-font-smoothing:antialiased;
+  text-rendering:optimizeLegibility;
+}
+::selection{background:var(--accent);color:#fff}
+a{color:inherit;text-decoration:none}
+a:hover{color:var(--accent)}
+:focus-visible{outline:2px solid var(--accent);outline-offset:3px;border-radius:2px}
+img{max-width:100%;display:block}
+.wrap{max-width:var(--w);margin:0 auto;padding:0 28px}
+.skip{position:absolute;left:-999px;top:8px;background:var(--ink);color:var(--paper);padding:8px 14px;z-index:99}
+.skip:focus{left:8px}
+
+/* ---------- 顶栏 ---------- */
+.top{
+  position:sticky;top:0;z-index:20;
+  background:color-mix(in srgb,var(--paper) 94%,transparent);
+  backdrop-filter:blur(6px);
+  border-bottom:1px solid var(--rule);
+}
+.top .wrap{display:flex;align-items:center;justify-content:space-between;height:58px;gap:16px}
+.brand{font:600 15px/1 var(--serif);letter-spacing:.06em;white-space:nowrap}
+.brand span{color:var(--accent);margin-right:8px}
+.nav{display:flex;gap:22px;font-size:14px;color:var(--ink-2);white-space:nowrap}
+.nav a{padding:4px 0;border-bottom:1px solid transparent}
+.nav a:hover{border-bottom-color:var(--accent);color:var(--ink)}
+@media (max-width:720px){.nav{display:none}}
+
+/* ---------- 头图 ---------- */
+.hero{padding:72px 0 46px;border-bottom:1px solid var(--rule)}
+.hero-grid{display:grid;grid-template-columns:1.55fr .95fr;gap:56px;align-items:end}
+.kicker{font:500 12px/1.4 var(--mono);letter-spacing:.14em;text-transform:uppercase;color:var(--accent);margin:0 0 18px}
+h1{
+  font:600 clamp(30px,4.4vw,50px)/1.22 var(--serif);
+  letter-spacing:-.015em;margin:0 0 20px;
+}
+h1 em{font-style:normal;color:var(--accent)}
+.lede{font-size:18px;line-height:1.8;color:var(--ink-2);margin:0 0 24px;max-width:36em}
+.lede strong{color:var(--ink);font-weight:600}
+.hero-meta{display:flex;flex-wrap:wrap;gap:8px;margin-top:4px}
+.tag{
+  font:500 12px/1 var(--mono);letter-spacing:.04em;
+  border:1px solid var(--rule);border-radius:999px;padding:7px 12px;color:var(--ink-2);
+  background:var(--paper);
+}
+.tag.alt{border-color:var(--accent);color:var(--accent);background:var(--accent-soft)}
+.fact{border-left:2px solid var(--ink);padding:2px 0 4px 20px}
+.fact dl{margin:0;display:grid;grid-template-columns:auto 1fr;gap:10px 18px;font-size:14px}
+.fact dt{color:var(--muted);white-space:nowrap}
+.fact dd{margin:0;color:var(--ink)}
+.fact .now{display:inline-flex;align-items:center;gap:8px;font:600 13px/1 var(--mono);color:var(--ok);margin-bottom:14px}
+.fact .now i{width:7px;height:7px;border-radius:50%;background:var(--ok);display:inline-block}
+@media (max-width:860px){.hero{padding:48px 0 36px}.hero-grid{grid-template-columns:1fr;gap:32px}}
+
+/* ---------- 章节骨架 ---------- */
+section{padding:64px 0;border-bottom:1px solid var(--rule)}
+.sec-head{display:flex;align-items:baseline;gap:16px;margin-bottom:8px}
+.sec-no{font:500 12px/1 var(--mono);letter-spacing:.12em;color:var(--accent)}
+h2{font:600 clamp(22px,2.6vw,30px)/1.3 var(--serif);margin:0;letter-spacing:-.01em}
+.sec-sub{color:var(--muted);font-size:15px;margin:0 0 34px;max-width:46em}
+
+/* ---------- 概览数字 ---------- */
+.metrics{display:grid;grid-template-columns:repeat(4,1fr);border-top:1px solid var(--rule-strong);border-bottom:1px solid var(--rule);margin:0 0 34px}
+.metric{padding:20px 22px 18px;border-right:1px solid var(--rule)}
+.metric:last-child{border-right:0}
+.metric b{display:block;font:600 30px/1.1 var(--serif);letter-spacing:-.02em}
+.metric b small{font:500 14px/1 var(--sans);color:var(--muted);margin-left:4px}
+.metric span{display:block;color:var(--muted);font-size:13px;margin-top:6px}
+@media (max-width:720px){.metrics{grid-template-columns:repeat(2,1fr)}.metric:nth-child(2){border-right:0}.metric:nth-child(-n+2){border-bottom:1px solid var(--rule)}}
+
+.two-col{display:grid;grid-template-columns:1fr 1fr;gap:44px}
+@media (max-width:800px){.two-col{grid-template-columns:1fr;gap:28px}}
+.block h3{font:600 17px/1.4 var(--serif);margin:0 0 10px}
+.block p{margin:0 0 12px;color:var(--ink-2);font-size:15px}
+.quote{
+  border-left:3px solid var(--accent);padding:6px 0 6px 20px;margin:22px 0 0;
+  font:500 17px/1.65 var(--serif);color:var(--ink);
+}
+
+/* ---------- 决策列表 ---------- */
+.decisions{margin-top:8px;border-top:1px solid var(--rule-strong)}
+.decision{
+  display:grid;grid-template-columns:76px 1.05fr 1.55fr;gap:24px;
+  padding:22px 0;border-bottom:1px solid var(--rule);
+}
+.d-id{font:500 12px/1.4 var(--mono);letter-spacing:.06em;color:var(--accent);padding-top:3px}
+.d-title{font:600 16px/1.45 var(--serif)}
+.d-title span{display:block;color:var(--muted);font:400 13px/1.6 var(--sans);margin-top:5px}
+.d-body{margin:0;font-size:14.5px;color:var(--ink-2)}
+.d-body b{color:var(--ink);font-weight:600}
+@media (max-width:760px){
+  .decision{grid-template-columns:1fr;gap:8px;padding:18px 0}
+  .d-id{padding-top:0}
+}
+
+/* ---------- 竞品表 ---------- */
+.table-scroll{overflow-x:auto;border-top:1px solid var(--rule-strong);border-bottom:1px solid var(--rule)}
+table{border-collapse:collapse;width:100%;min-width:760px;font-size:14px}
+th,td{text-align:left;padding:14px 16px;border-bottom:1px solid var(--rule);vertical-align:top}
+tr:last-child td{border-bottom:0}
+thead th{font:500 12px/1.4 var(--mono);letter-spacing:.04em;color:var(--muted);white-space:nowrap}
+tbody th{font-weight:500;color:var(--ink-2);white-space:nowrap;width:120px}
+td.me{background:var(--accent-soft);color:var(--ink)}
+td.me strong{color:var(--accent)}
+.note{font-size:13px;color:var(--muted);margin-top:14px}
+.conclusion{display:grid;grid-template-columns:repeat(3,1fr);gap:18px;margin-top:30px}
+.conclusion div{border:1px solid var(--rule);border-radius:6px;padding:16px 18px;background:var(--paper-2)}
+.conclusion b{display:block;font:600 14px/1.4 var(--sans);margin-bottom:4px}
+.conclusion p{margin:0;font-size:13.5px;line-height:1.65;color:var(--ink-2)}
+@media (max-width:760px){.conclusion{grid-template-columns:1fr}}
+
+/* ---------- 线框 ---------- */
+.wires{display:grid;grid-template-columns:1fr 1fr;gap:26px}
+figure{margin:0;border:1px solid var(--rule);border-radius:6px;background:var(--paper-2);overflow:hidden}
+figure img{width:100%;height:auto;background:#F4F5F7}
+figcaption{padding:12px 16px;font-size:13px;color:var(--ink-2);border-top:1px solid var(--rule)}
+figcaption b{font:500 12px/1 var(--mono);color:var(--accent);margin-right:8px}
+@media (max-width:760px){.wires{grid-template-columns:1fr}}
+
+/* ---------- 短板 ---------- */
+.honest{display:grid;grid-template-columns:1fr 1fr;gap:0;border-top:1px solid var(--rule-strong);border-left:1px solid var(--rule)}
+.honest div{padding:16px 20px;border-right:1px solid var(--rule);border-bottom:1px solid var(--rule)}
+.honest b{display:block;font:600 14px/1.5 var(--sans);margin-bottom:3px}
+.honest span{font-size:13.5px;color:var(--muted);line-height:1.65}
+@media (max-width:700px){.honest{grid-template-columns:1fr}}
+
+/* ---------- 文档/联系 ---------- */
+.docs{display:grid;grid-template-columns:repeat(3,1fr);gap:18px}
+.doc{
+  display:flex;flex-direction:column;justify-content:space-between;min-height:132px;
+  border:1px solid var(--rule);border-radius:6px;padding:18px 20px;background:var(--paper);
+  transition:border-color .15s ease,transform .15s ease;
+}
+.doc:hover{border-color:var(--accent);transform:translateY(-2px);color:inherit}
+.doc .no{font:500 11px/1 var(--mono);letter-spacing:.1em;color:var(--muted)}
+.doc b{font:600 17px/1.4 var(--serif);margin:10px 0 4px}
+.doc span{font-size:13px;color:var(--muted)}
+.doc em{font:500 13px/1 var(--mono);color:var(--accent);font-style:normal;margin-top:14px}
+@media (max-width:800px){.docs{grid-template-columns:1fr}}
+
+footer{padding:48px 0 64px}
+.foot{display:flex;justify-content:space-between;align-items:flex-end;gap:24px;flex-wrap:wrap}
+.foot h2{font-size:24px;margin:0 0 6px}
+.foot p{margin:0;color:var(--muted);font-size:14px}
+.contact{display:flex;flex-wrap:wrap;gap:10px}
+.contact a{
+  display:inline-flex;align-items:center;gap:8px;border:1px solid var(--rule-strong);
+  border-radius:999px;padding:9px 16px;font-size:13.5px;transition:background .15s ease,color .15s ease;
+}
+.contact a:hover{background:var(--ink);color:var(--paper)}
+.contact a.primary{background:var(--accent);border-color:var(--accent);color:#fff}
+.contact a.primary:hover{background:var(--ink);border-color:var(--ink)}
+.fine{margin-top:36px;padding-top:18px;border-top:1px solid var(--rule);display:flex;justify-content:space-between;gap:16px;flex-wrap:wrap;font:400 12px/1.6 var(--mono);color:var(--muted)}
+
+@media (prefers-reduced-motion: reduce){
+  html{scroll-behavior:auto}
+  *{transition:none!important;animation:none!important}
+}
+</style>
+</head>
+<body>
+<a class="skip" href="#main">跳到主要内容</a>
+
+<header class="top">
+  <div class="wrap">
+    <div class="brand"><span>●</span>易宇超 · 产品作品集</div>
+    <nav class="nav" aria-label="页面导航">
+      <a href="#overview">项目</a>
+      <a href="#decisions">关键决策</a>
+      <a href="#competition">竞品分析</a>
+      <a href="#wireframes">原型线框</a>
+      <a href="#docs">文档</a>
+    </nav>
+  </div>
+</header>
+
+<main id="main">
+
+  <!-- 头图 -->
+  <section class="hero" aria-labelledby="hero-title">
+    <div class="wrap hero-grid">
+      <div>
+        <p class="kicker">产品作品集 / Product Portfolio · 2027 届</p>
+        <h1 id="hero-title">懂技术的产品助理：<br>能写 PRD，也能<em>自己写代码验证需求</em>。</h1>
+        <p class="lede">我是<strong>易宇超</strong>，东莞理工学院软件工程 2027 届。独立设计并落地了一个企业知识库问答系统——从需求边界、权限模型到上线验收都走了一遍。这个页面是我在过程中做的<strong>判断与取舍</strong>。</p>
+        <div class="hero-meta" aria-label="求职状态">
+          <span class="tag alt">产品助理 / 产品专员（ToB）</span>
+          <span class="tag">深圳 · 广州 · 东莞</span>
+          <span class="tag">随时到岗 · 可连续 3–6 个月</span>
+        </div>
+      </div>
+      <aside class="fact" aria-label="项目速览">
+        <div class="now"><i></i>项目已上线可演示</div>
+        <dl>
+          <dt>项目</dt><dd>Multi-RAG 企业知识库问答</dd>
+          <dt>我的角色</dt><dd>产品设计 / 全栈实现（个人项目）</dd>
+          <dt>形态</dt><dd>7 个服务，Docker Compose 一键部署</dd>
+          <dt>产出</dt><dd>PRD · 竞品分析 · 原型线框 · 可运行系统</dd>
+        </dl>
+      </aside>
+    </div>
+  </section>
+
+  <!-- 01 项目概览 -->
+  <section id="overview" aria-labelledby="h-overview">
+    <div class="wrap">
+      <div class="sec-head"><span class="sec-no">01</span><h2 id="h-overview">项目：企业知识库智能问答</h2></div>
+      <p class="sec-sub">企业内部文档散落在 PDF / Word / Excel / PPT 与扫描件里，员工找不到，也不敢信通用大模型的答案。产品要解决的不是「对话好不好玩」，而是<strong>答案能不能被信任</strong>。</p>
+
+      <div class="metrics" role="list" aria-label="项目关键数字">
+        <div class="metric" role="listitem"><b>7<small>个服务</small></b><span>Compose 一键部署，含向量库与搜索引擎</span></div>
+        <div class="metric" role="listitem"><b>10<small>个权限点</small></b><span>3 个角色打包权限点，与角色解耦</span></div>
+        <div class="metric" role="listitem"><b>217<small>条测试</small></b><span>23 个 pytest 文件，覆盖鉴权 / 越权 / 上传边界</span></div>
+        <div class="metric" role="listitem"><b>9<small>条告警</small></b><span>5xx 比例、P95 延迟、实例不可达等</span></div>
+      </div>
+
+      <div class="two-col">
+        <div class="block">
+          <h3>问题定义</h3>
+          <p>三类用户三种痛点：普通员工检索一次平均十分钟；部门管理员只能靠建多个共享文件夹控制可见范围；系统管理员无法回答「谁在什么时候看了什么」。</p>
+          <p>而通用大模型直接接入有四个硬伤：<strong>无来源、会幻觉、没有权限概念、表格被拆散后跨行查询必错</strong>。</p>
+        </div>
+        <div class="block">
+          <h3>产品定位与不做</h3>
+          <p>一句话定位：一个<strong>答案可溯源、越权不可见、失效可发现</strong>的企业内部问答系统。</p>
+          <p>明确不做：通用聊天助手、公网多租户计费、移动端原生 App、模型微调、多轮对话记忆。每一条不做，都是为了让 V1 的「可信」能立住。</p>
+        </div>
+      </div>
+
+      <p class="quote">V1.0 的核心判断：一个企业问答产品的成败不在「答得像不像人」，而在「错了能不能被发现、越权能不能被拦住、能力失效能不能被看见」。</p>
+    </div>
+  </section>
+
+  <!-- 02 关键决策 -->
+  <section id="decisions" aria-labelledby="h-decisions">
+    <div class="wrap">
+      <div class="sec-head"><span class="sec-no">02</span><h2 id="h-decisions">六个关键决策：背景、取舍与代价</h2></div>
+      <p class="sec-sub">产品能力不看「知道多少方法论」，看「在约束下怎么选」。以下每个决策都带代价，是我在这个项目里真实拍板的。</p>
+
+      <div class="decisions">
+        <article class="decision">
+          <div class="d-id">D-01</div>
+          <div class="d-title">权限过滤放在检索阶段，不放结果阶段<span>数据安全 &gt; 接口耦合</span></div>
+          <p class="d-body"><b>问题：</b>召回后再过滤，前 5 条里若有 3 条无权限，用户只拿到 2 条有效答案，且无权限内容已进入模型上下文。<b>决策：</b>部门 ID 下沉为向量库与搜索引擎的过滤条件，召回即过滤。<b>代价：</b>检索接口需感知权限，耦合上升——接受。</p>
+        </article>
+        <article class="decision">
+          <div class="d-id">D-02</div>
+          <div class="d-title">公开文档只有系统管理员可删<span>误删恢复成本 &gt; 一次沟通成本</span></div>
+          <p class="d-body"><b>问题：</b>公开文档被任一部门管理员删除，会让全员可见资料消失。<b>决策：</b>公开文档的删除权限收敛到 admin，部门管理员上传的文档强制归属本部门。<b>代价：</b>部门管理员需要找系统管理员处理——接受。</p>
+        </article>
+        <article class="decision">
+          <div class="d-id">D-03</div>
+          <div class="d-title">前端按权限点渲染，不判断角色<span>可扩展性 &gt; 少写两行代码</span></div>
+          <p class="d-body"><b>问题：</b>写死 <code>role === "admin"</code> 判断入口，新增角色要改前端、容易漏。<b>决策：</b>登录后下发权限点数组，前端按「有没有这个权限点」决定入口显隐。<b>代价：</b>前端需维护权限点与入口的映射——接受。</p>
+        </article>
+        <article class="decision">
+          <div class="d-id">D-04</div>
+          <div class="d-title">精排必须名副其实，禁止静默降级<span>可观测 &gt; 接口永远返回 200</span></div>
+          <p class="d-body"><b>问题：</b>精排模型未安装时异常被吞掉，接口照常返回、置信度照常给出，文档写着有精排、实际从未生效。<b>决策：</b>后端显式化（auto / cross_encoder / lexical / off），实际生效的后端写入监控指标。<b>代价：</b>部署时必须显式配置——接受。</p>
+        </article>
+        <article class="decision">
+          <div class="d-id">D-05</div>
+          <div class="d-title">表格统一转结构化，不按行拼接<span>查询准确率 &gt; 节省 token</span></div>
+          <p class="d-body"><b>问题：</b>表格按行拼成文本后，「6061 的进给量是多少」这类跨行查询必然答错。<b>决策：</b>所有表格统一转 Markdown 表格后再切分与检索。<b>代价：</b>分块粒度和 token 消耗略增——接受，这是制造企业最高频的问题类型。</p>
+        </article>
+        <article class="decision">
+          <div class="d-id">D-06</div>
+          <div class="d-title">对话附件默认不入库<span>隐私成本最低的默认值</span></div>
+          <p class="d-body"><b>问题：</b>用户随手传一张图问问题，若默认入库会持续膨胀索引、也可能留下不该留的文件。<b>决策：</b>附件当轮解析、当轮引用，临时文件解析完即删；需要复用时由用户显式勾选「同时存入知识库」。<b>代价：</b>复用需二次操作——接受。</p>
+        </article>
+      </div>
+    </div>
+  </section>
+
+  <!-- 03 竞品 -->
+  <section id="competition" aria-labelledby="h-comp">
+    <div class="wrap">
+      <div class="sec-head"><span class="sec-no">03</span><h2 id="h-comp">竞品分析：溯源不是壁垒，差异在数据级权限</h2></div>
+      <p class="sec-sub">对比 Dify 与 FastGPT 后的一个反直觉结论：给引用已经是行业标配，平台型产品赢在生态；场景型产品只能在纵深上赢。</p>
+
+      <div class="table-scroll">
+        <table>
+          <thead>
+            <tr><th scope="col">维度</th><th scope="col">Dify</th><th scope="col">FastGPT</th><th scope="col">Multi-RAG（本产品）</th></tr>
+          </thead>
+          <tbody>
+            <tr><th scope="row">定位</th><td>LLM 应用开发平台</td><td>知识库问答 + 工作流 + Agent 平台</td><td class="me">只做企业问答这一件事</td></tr>
+            <tr><th scope="row">引用溯源</th><td>支持来源展示</td><td>支持 Dataset 引用（Agent V2）</td><td class="me"><strong>文件 + 页码 + 坐标</strong>，点击高亮定位</td></tr>
+            <tr><th scope="row">权限模型</th><td>Workspace 五种权限组 + 资源级权限覆盖</td><td>ABAC + RBAC 融合：成员 / 部门 / 群组</td><td class="me">10 个权限点 + 3 个角色，角色只负责打包权限点</td></tr>
+            <tr><th scope="row">权限生效位置</th><td>平台 / 资源级：能否访问应用或知识库</td><td>平台 / 资源级，发布时固化权限快照</td><td class="me"><strong>检索层</strong>：召回阶段按部门过滤</td></tr>
+            <tr><th scope="row">审计</th><td>日志与归档（企业版）</td><td>操作记录</td><td class="me">登录 / 上传 / 删除 / 下载 / 查看，<strong>含被拒越权尝试</strong></td></tr>
+            <tr><th scope="row">可观测</th><td>平台指标，支持 OpenTelemetry</td><td>Token 用量看板</td><td class="me">精排实际生效后端、检索 P95、5xx、9 条告警</td></tr>
+            <tr><th scope="row">生态与编排</th><td>插件市场、多模型、工作流</td><td>插件与渠道体系、工作流</td><td class="me">无插件、无工作流</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <div class="conclusion">
+        <div><b>不追工作流与插件</b><p>Dify、FastGPT 已把这块做成核心壁垒，追赶没有意义。</p></div>
+        <div><b>差异在检索层权限</b><p>平台型停在「能否访问某个知识库」；本产品做到「一次检索里，不同部门能召回哪几段」。</p></div>
+        <div><b>能力可验证是空白</b><p>平台型产品不管「精排到底跑没跑」，本产品把实际后端写进指标。</p></div>
+      </div>
+      <p class="note">资料时点：2026-12，基于各产品公开文档与版本说明。完整对比与借鉴点见 <a href="https://github.com/HouseFarmer/multi-rag/blob/main/docs/product/%E7%AB%9E%E5%93%81%E5%88%86%E6%9E%90.md" style="text-decoration:underline;text-underline-offset:3px">竞品分析.md</a>。</p>
+    </div>
+  </section>
+
+  <!-- 04 线框 -->
+  <section id="wireframes" aria-labelledby="h-wire">
+    <div class="wrap">
+      <div class="sec-head"><span class="sec-no">04</span><h2 id="h-wire">原型线框：四个核心页面</h2></div>
+      <p class="sec-sub">低保真线框，按现有前端真实结构绘制，用于说明信息层级与关键操作位置，非视觉稿。</p>
+      <div class="wires">
+        <figure>
+          <img src="./product/wireframes/01-login.svg" alt="登录页线框：居中卡片，包含用户名、口令与登录按钮" loading="lazy">
+          <figcaption><b>01</b>登录页 · 未登录访问业务接口返回 401</figcaption>
+        </figure>
+        <figure>
+          <img src="./product/wireframes/02-chat.svg" alt="问答主界面线框：左侧导航，中间流式答案，下方引用来源卡片与反馈按钮" loading="lazy">
+          <figcaption><b>02</b>问答主界面 · 流式答案、引用溯源与有用/没用反馈</figcaption>
+        </figure>
+        <figure>
+          <img src="./product/wireframes/03-documents.svg" alt="文档列表线框：文件名、解析状态与操作，失败项显示原因" loading="lazy">
+          <figcaption><b>03</b>文档列表 · 解析状态、失败原因与权限相关入口</figcaption>
+        </figure>
+        <figure>
+          <img src="./product/wireframes/04-admin.svg" alt="管理后台线框：七项知识库健康度指标与操作审计日志" loading="lazy">
+          <figcaption><b>04</b>管理后台 · 知识库健康度与操作审计（含被拒越权）</figcaption>
+        </figure>
+      </div>
+    </div>
+  </section>
+
+  <!-- 05 短板 -->
+  <section id="shortboards" aria-labelledby="h-short">
+    <div class="wrap">
+      <div class="sec-head"><span class="sec-no">05</span><h2 id="h-short">已知短板</h2></div>
+      <p class="sec-sub">作品集不只展示优点。以下是我对当前版本最诚实的评估。</p>
+      <div class="honest">
+        <div><b>无工作流编排、无插件</b><span>无法覆盖问答之外的流程类需求。</span></div>
+        <div><b>无多模型路由</b><span>切换模型需改配置，不够灵活。</span></div>
+        <div><b>无社区与文档站</b><span>缺外部验证，只能靠自己演示。</span></div>
+        <div><b>评测集规模小</b><span>只能证明「链路可测」，不能证明「效果领先」；V1.1 首要把评测集扩到可统计规模。</span></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 06 文档 -->
+  <section id="docs" aria-labelledby="h-docs">
+    <div class="wrap">
+      <div class="sec-head"><span class="sec-no">06</span><h2 id="h-docs">完整文档</h2></div>
+      <p class="sec-sub">以下文档均保存在仓库 docs/product 目录，可直接在 GitHub 查看。</p>
+      <div class="docs">
+        <a class="doc" href="https://github.com/HouseFarmer/multi-rag/blob/main/docs/product/PRD.md">
+          <div><span class="no">DOC · 01</span><b>产品需求文档 PRD</b><span>目标与非目标、权限模型、6 个决策、异常降级、验收标准</span></div>
+          <em>打开 PRD →</em>
+        </a>
+        <a class="doc" href="https://github.com/HouseFarmer/multi-rag/blob/main/docs/product/%E7%AB%9E%E5%93%81%E5%88%86%E6%9E%90.md">
+          <div><span class="no">DOC · 02</span><b>竞品分析</b><span>Dify / FastGPT / 本产品六维对比与借鉴点</span></div>
+          <em>打开竞品分析 →</em>
+        </a>
+        <a class="doc" href="https://github.com/HouseFarmer/multi-rag">
+          <div><span class="no">DOC · 03</span><b>GitHub 仓库</b><span>可运行源码、测试、CI 与部署配置</span></div>
+          <em>查看仓库 →</em>
+        </a>
+      </div>
+    </div>
+  </section>
+
+</main>
+
+<footer>
+  <div class="wrap">
+    <div class="foot">
+      <div>
+        <h2>想聊聊产品？</h2>
+        <p>正在找产品助理 / 产品专员实习，随时可以电话或到面。</p>
+      </div>
+      <div class="contact">
+        <a class="primary" href="mailto:2758988734@qq.com">2758988734@qq.com</a>
+        <a href="tel:13726943871">137 2694 3871</a>
+        <a href="https://github.com/HouseFarmer/multi-rag">GitHub</a>
+      </div>
+    </div>
+    <div class="fine">
+      <span>易宇超 · 东莞理工学院 软件工程 2027 届</span>
+      <span>© 2026 · 作品集内容来自真实项目与文档</span>
+    </div>
+  </div>
+</footer>
+
+</body>
+</html>
