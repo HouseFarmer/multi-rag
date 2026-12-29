@@ -88,6 +88,31 @@ def test_metrics_open_when_no_token_configured(client):
     assert "http_requests_total" in resp.text
 
 
+def test_missing_source_files_flags_orphan_records(tmp_path):
+    """启动巡检：记录在库里但磁盘上没有源文件的文档要被识别出来"""
+    from app.main import _missing_source_files
+
+    present = tmp_path / "ok.csv"
+    present.write_text("a,b\n1,2\n", encoding="utf-8")
+
+    rows = [
+        ("正常.csv", str(present)),
+        ("丢失.pdf", str(tmp_path / "gone.pdf")),
+        ("无路径.md", None),
+    ]
+
+    assert _missing_source_files(rows) == ["丢失.pdf", "无路径.md"]
+
+
+def test_missing_source_files_empty_when_all_present(tmp_path):
+    from app.main import _missing_source_files
+
+    f = tmp_path / "a.md"
+    f.write_text("x", encoding="utf-8")
+
+    assert _missing_source_files([("a.md", str(f))]) == []
+
+
 def test_metrics_requires_bearer_token_when_configured(client, monkeypatch):
     monkeypatch.setattr(ops.settings, "metrics_token", "s3cret-token")
 

@@ -31,7 +31,6 @@ class Permission(str, enum.Enum):
     QA_FEEDBACK = "qa:feedback"
     QA_HISTORY = "qa:history"
 
-    GRAPH_READ = "graph:read"
     # 管理后台：问答审计 + 知识库健康度
     AUDIT_READ = "audit:read"
 
@@ -46,7 +45,6 @@ _EDITOR = frozenset(
         Permission.QA_ASK,
         Permission.QA_FEEDBACK,
         Permission.QA_HISTORY,
-        Permission.GRAPH_READ,
     }
 )
 _VIEWER = frozenset(
@@ -56,7 +54,6 @@ _VIEWER = frozenset(
         Permission.QA_ASK,
         Permission.QA_FEEDBACK,
         Permission.QA_HISTORY,
-        Permission.GRAPH_READ,
     }
 )
 
