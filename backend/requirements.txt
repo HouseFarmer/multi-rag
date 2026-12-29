@@ -5,7 +5,9 @@ python-multipart==0.0.20
 
 # 配置 & 校验
 pydantic==2.10.4
-# pydantic-settings 由 docling 带入（2.16.4），不再单独锁定
+# config.py 直接 import pydantic_settings，必须显式声明依赖；
+# 以前靠 docling 顺带带入，一旦不用 docling（PARSE_BACKEND=light）启动就 ImportError
+pydantic-settings==2.7.0
 python-dotenv==1.0.1
 
 # 数据库
@@ -28,9 +30,18 @@ httpx==0.28.1
 # 文档解析（轻量版，可后续替换为 MinerU/Docling）
 pypdf==5.1.0
 pdfplumber==0.11.4
-# python-docx 由 docling 带入（1.2.0），不再单独锁定
+# parser.py 直接 import docx，必须显式声明；以前靠 docling 顺带带入，不用 docling 就 ImportError
+python-docx==1.2.0
 openpyxl==3.1.5
 python-pptx==1.0.2
+
+# 多模态解析：图片 OCR / 扫描件 PDF 渲染 / 表格图片
+# 注意 pytesseract 只是 Python 封装，容器与宿主机还需要装 tesseract-ocr 与中文语言包
+#   Debian/Ubuntu: apt-get install -y tesseract-ocr tesseract-ocr-chi-sim
+#   macOS:         brew install tesseract tesseract-lang
+pymupdf==1.24.14
+pillow==11.0.0
+pytesseract==0.3.13
 
 # 工具
 tenacity==9.0.0

@@ -62,6 +62,8 @@ class Document(Base):
     file_path = Column(String(1024), nullable=False)
     mime_type = Column(String(128))
     size_bytes = Column(Integer)
+    # 文件内容指纹（sha256）：同内容文档只入库一次，避免重复上传把索引撑爆
+    file_hash = Column(String(64), index=True)
     dept_id = Column(UUID(as_uuid=True), ForeignKey("depts.id"), index=True)
     status = Column(Enum(DocStatus), default=DocStatus.PENDING, index=True)
     chunk_count = Column(Integer, default=0)
@@ -105,18 +107,6 @@ class QAEvent(Base):
     confidence = Column(Float)
     feedback = Column(Integer, nullable=True)   # 1 赞 / -1 踩
     created_at = Column(DateTime, default=_now, index=True)
-
-
-class KGEdge(Base):
-    """知识图谱三元组：主体 - 关系 - 客体"""
-
-    __tablename__ = "kg_edges"
-    id = Column(UUID(as_uuid=True), primary_key=True, default=_uuid)
-    doc_id = Column(UUID(as_uuid=True), ForeignKey("documents.id", ondelete="CASCADE"), index=True)
-    subject = Column(String(256), nullable=False, index=True)
-    relation = Column(String(128), nullable=False)
-    obj = Column(String(256), nullable=False, index=True)
-    created_at = Column(DateTime, default=_now)
 
 
 class Conversation(Base):
