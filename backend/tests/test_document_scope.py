@@ -31,6 +31,10 @@ class _FakeDB:
     def execute(self, _stmt):
         self.executed += 1
 
+    def scalars(self, *_a, **_k):
+        # 内容去重查询：用例传的都是新内容，等价于"没有命中重复文档"
+        return _NoDuplicate()
+
     def delete(self, obj):
         self.deleted.append(obj)
 
@@ -160,3 +164,9 @@ def test_admin_upload_without_dept_is_public(stub_side_effects):
     documents.upload(file=file, dept_id=None, db=db, user=ADMIN)
 
     assert db.added.dept_id is None
+
+
+class _NoDuplicate:
+    def first(self):
+        return None
+

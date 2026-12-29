@@ -96,7 +96,12 @@ services:
       retries: 20
 
   backend:
-    build: ./backend
+    build:
+      context: ./backend
+      # 精排在 API 进程内执行：要真 cross-encoder 精排需 INSTALL_ML=1，
+      # 并把 bge-reranker 权重预先放进 ./data/hf-cache（HF_HUB_OFFLINE=1 时不会联网下载）
+      args:
+        INSTALL_ML: "${INSTALL_ML:-0}"
     container_name: multirag-prod-backend
     restart: unless-stopped
     env_file: ${APP_ENV_FILE:-.env.production}
@@ -140,7 +145,10 @@ services:
   worker:
     # 复用已含 docling 模型的镜像；新机器首次需要构建一次（见 README）
     image: ${WORKER_IMAGE:-multirag-worker:with-models}
-    build: ./backend
+    build:
+      context: ./backend
+      args:
+        INSTALL_ML: "${INSTALL_ML:-0}"
     container_name: multirag-prod-worker
     restart: unless-stopped
     env_file: ${APP_ENV_FILE:-.env.production}

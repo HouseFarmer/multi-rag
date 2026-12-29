@@ -4,13 +4,25 @@ import { can as hasPermission, type Permission } from "./lib/permissions";
 
 type Source = {
   chunk_id: string;
-  doc_id?: string;
+  doc_id?: string | null;
   filename?: string;
   page_no?: number;
   bbox?: string | null;
   content?: string;
   score?: number;
   confidence?: number;
+  // kb = 知识库命中；attachment = 本轮随问题上传的附件
+  kind?: "kb" | "attachment";
+};
+
+// 附件解析结果（后端 attachments 事件）：ok=false 时带失败原因
+type AttachMeta = {
+  name: string;
+  ok: boolean;
+  chunks?: number;
+  total_chunks?: number;
+  truncated?: boolean;
+  error?: string;
 };
 
 type Msg = {
@@ -20,6 +32,8 @@ type Msg = {
   event_id?: string;
   feedback?: number;
   confidence?: number;
+  attachments?: string[];
+  attachNotes?: AttachMeta[];
 };
 
 type Conversation = {
@@ -39,116 +53,10 @@ const STATUS_MAP: Record<string, string> = {
 // 登录态（含 token）只放 sessionStorage：关闭标签页即清除，不在 localStorage 长期明文留存
 const SS_USER = "multirag.user";
 
+// 主题偏好（light / dark）只影响视觉，存 localStorage 长期保留
+const THEME_KEY = "multirag.theme";
+
 // ---------- PDF 高亮预览弹窗 ----------
-// 知识图谱可视化：力导向布局（纯SVG，无第三方库）
-function GraphView({ token }: { token: string }) {
-  const [nodes, setNodes] = useState<any[]>([]);
-  const [edges, setEdges] = useState<any[]>([]);
-  const [pos, setPos] = useState<Record<string, { x: number; y: number }>>({});
-  const [selected, setSelected] = useState<string | null>(null);
-
-  useEffect(() => {
-    fetch("/api/graph", { headers: { Authorization: `Bearer ${token}` } })
-      .then((r) => r.json())
-      .then((data) => {
-        setNodes(data.nodes || []);
-        setEdges(data.edges || []);
-        // 圆形布局初始化
-        const cx = 450, cy = 300, R = 220;
-        const p: Record<string, { x: number; y: number }> = {};
-        data.nodes?.forEach((n: any, i: number) => {
-          const a = (2 * Math.PI * i) / Math.max(1, data.nodes.length);
-          p[n.id] = { x: cx + R * Math.cos(a), y: cy + R * Math.sin(a) };
-        });
-        setPos(p);
-        // 力导向迭代（简单弹簧模型）
-        for (let iter = 0; iter < 60; iter++) {
-          const force: Record<string, { x: number; y: number }> = {};
-          for (const id in p) force[id] = { x: 0, y: 0 };
-          // 斥力
-          for (const a in p)
-            for (const b in p) {
-              if (a >= b) continue;
-              const dx = p[a].x - p[b].x, dy = p[a].y - p[b].y;
-              const d = Math.max(30, Math.sqrt(dx * dx + dy * dy));
-              const f = 4000 / (d * d);
-              force[a].x += (dx / d) * f; force[a].y += (dy / d) * f;
-              force[b].x -= (dx / d) * f; force[b].y -= (dy / d) * f;
-            }
-          // 弹簧
-          for (const e of data.edges || []) {
-            const dx = p[e.target].x - p[e.source].x, dy = p[e.target].y - p[e.source].y;
-            const d = Math.max(1, Math.sqrt(dx * dx + dy * dy));
-            const f = (d - 120) * 0.05;
-            force[e.source].x += (dx / d) * f; force[e.source].y += (dy / d) * f;
-            force[e.target].x -= (dx / d) * f; force[e.target].y -= (dy / d) * f;
-          }
-          for (const id in p) {
-            p[id].x += Math.max(-8, Math.min(8, force[id].x));
-            p[id].y += Math.max(-8, Math.min(8, force[id].y));
-          }
-        }
-        setPos({ ...p });
-      })
-      .catch(() => {});
-  }, [token]);
-
-  const maxDegree = Math.max(1, ...nodes.map((n) => n.degree || 1));
-
-  return (
-    <div style={{ padding: 20, height: "calc(100vh - 60px)", overflow: "auto" }}>
-      <h2 style={{ marginBottom: 4 }}>🕸 知识图谱</h2>
-      <p style={{ color: "#888", fontSize: 13, marginBottom: 16 }}>
-        实体节点 {nodes.length} 个 · 关系 {edges.length} 条 · 点击节点查看关联
-      </p>
-      <svg width="900" height="600" style={{ background: "#0f1923", borderRadius: 8 }}>
-        {edges.map((e, i) => {
-          const a = pos[e.source], b = pos[e.target];
-          if (!a || !b) return null;
-          const active = selected && (e.source === selected || e.target === selected);
-          return (
-            <g key={i}>
-              <line x1={a.x} y1={a.y} x2={b.x} y2={b.y}
-                stroke={active ? "#ffd166" : "#3a4a5a"} strokeWidth={active ? 2 : 1} opacity={active ? 1 : 0.6} />
-              <text x={(a.x + b.x) / 2} y={(a.y + b.y) / 2 - 4}
-                fill={active ? "#ffd166" : "#7a8a9a"} fontSize={10} textAnchor="middle">
-                {e.relation}
-              </text>
-            </g>
-          );
-        })}
-        {nodes.map((n) => {
-          const p = pos[n.id];
-          if (!p) return null;
-          const r = 8 + (n.degree / maxDegree) * 14;
-          const active = selected === n.id;
-          return (
-            <g key={n.id} onClick={() => setSelected(active ? null : n.id)} style={{ cursor: "pointer" }}>
-              <circle cx={p.x} cy={p.y} r={r}
-                fill={active ? "#ffd166" : "#4ecdc4"} opacity={0.9} />
-              <text x={p.x} y={p.y - r - 6} fill="#dfe6e9" fontSize={11} textAnchor="middle">
-                {n.label}
-              </text>
-            </g>
-          );
-        })}
-      </svg>
-      {selected && (
-        <div style={{ marginTop: 16, padding: 12, background: "#1a2634", borderRadius: 8 }}>
-          <strong style={{ color: "#ffd166" }}>{selected}</strong> 的关联：
-          <ul style={{ marginTop: 8, color: "#dfe6e9", fontSize: 13 }}>
-            {edges.filter((e) => e.source === selected || e.target === selected).map((e, i) => (
-              <li key={i}>
-                {e.source === selected ? `${e.relation} → ${e.target}` : `${e.source} ← ${e.relation}`}
-              </li>
-            ))}
-          </ul>
-        </div>
-      )}
-    </div>
-  );
-}
-
 function PdfPreview({ source, token, onClose }: { source: Source; token: string; onClose: () => void }) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
 
@@ -204,15 +112,205 @@ function PdfPreview({ source, token, onClose }: { source: Source; token: string;
   }, [source, token]);
 
   return (
-    <div onClick={onClose}
-      style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,.6)", display: "flex", alignItems: "center", justifyContent: "center", zIndex: 1000 }}>
-      <div onClick={(e) => e.stopPropagation()}
-        style={{ background: "#fff", padding: 16, borderRadius: 8, maxWidth: "90vw", maxHeight: "90vh", overflow: "auto" }}>
-        <div style={{ display: "flex", justifyContent: "space-between", marginBottom: 8 }}>
-          <b>{source.filename} · 第 {source.page_no || 1} 页</b>
-          <span onClick={onClose} style={{ cursor: "pointer", color: "#888" }}>✕ 关闭</span>
+    <div className="modal-mask" onClick={onClose}>
+      <div className="modal-card" onClick={(e) => e.stopPropagation()}>
+        <div className="modal-head">
+          <b className="modal-title">{source.filename} · 第 {source.page_no || 1} 页</b>
+          <div className="doc-preview-head-acts">
+            <button
+              className="btn btn-sm"
+              onClick={() => downloadOriginal(source.doc_id!, source.filename || "文档.pdf", token)}
+              title="下载原文件"
+            >
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9"
+                strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <path d="M12 3.4v11" />
+                <path d="M7.6 10.4 12 14.8l4.4-4.4" />
+                <path d="M4.4 19.6h15.2" />
+              </svg>
+              下载
+            </button>
+            <span className="modal-close" onClick={onClose}>✕ 关闭</span>
+          </div>
         </div>
-        <canvas ref={canvasRef} style={{ border: "1px solid #ddd" }} />
+        <canvas ref={canvasRef} className="pdf-canvas" />
+      </div>
+    </div>
+  );
+}
+
+// ---------- 文档库：原文件预览 / 下载 ----------
+type DocRef = { doc_id: string; filename: string };
+
+const IMAGE_EXTS = ["png", "jpg", "jpeg", "bmp", "tif", "tiff", "webp"];
+const TEXT_EXTS = ["txt", "md", "csv", "json", "log"];
+
+const extOf = (filename: string) => (filename.split(".").pop() || "").toLowerCase();
+
+// 预览按扩展名分流：pdf → pdf.js 首页；图片 → <img>；纯文本 → <pre>；其余给下载提示
+function previewKind(filename: string): "pdf" | "image" | "text" | "unsupported" {
+  const ext = extOf(filename);
+  if (ext === "pdf") return "pdf";
+  if (IMAGE_EXTS.includes(ext)) return "image";
+  if (TEXT_EXTS.includes(ext)) return "text";
+  return "unsupported";
+}
+
+// 原文件下载：接口要 Bearer 头，不能直接用 <a href> 打开，所以先取 Blob 再触发下载
+async function downloadOriginal(docId: string, filename: string, token: string) {
+  try {
+    const resp = await fetch(`/api/documents/${docId}/file`, {
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    if (!resp.ok) { alert("下载失败"); return; }
+    const url = URL.createObjectURL(await resp.blob());
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
+  } catch {
+    alert("下载失败");
+  }
+}
+
+// CSV 原文按行拆列渲染成表格，比堆在 <pre> 里可读得多（不支持引号包裹的复杂 CSV）
+function CsvTable({ text }: { text: string }) {
+  const rows = text
+    .split(/\r?\n/)
+    .filter((line) => line.trim() !== "")
+    .map((line) => line.split(","));
+  if (rows.length === 0) return <div className="doc-preview-hint">文件为空</div>;
+  const [head, ...body] = rows;
+  return (
+    <div className="doc-preview-table-wrap">
+      <table className="doc-preview-table">
+        <thead>
+          <tr>{head.map((c, i) => <th key={i}>{c}</th>)}</tr>
+        </thead>
+        <tbody>
+          {body.map((r, ri) => (
+            <tr key={ri}>{head.map((_, ci) => <td key={ci}>{r[ci] ?? ""}</td>)}</tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+function DocPreviewModal({ doc, token, onClose }: { doc: DocRef; token: string; onClose: () => void }) {
+  const canvasRef = useRef<HTMLCanvasElement>(null);
+  const kind = previewKind(doc.filename);
+  const [text, setText] = useState<string | null>(null);
+  const [imgUrl, setImgUrl] = useState<string | null>(null);
+  const [failed, setFailed] = useState(false);
+
+  useEffect(() => {
+    let cancelled = false;
+    let objectUrl: string | null = null;
+    const controller = new AbortController();
+
+    async function load() {
+      if (kind === "unsupported") return;
+      const resp = await fetch(`/api/documents/${doc.doc_id}/file`, {
+        headers: { Authorization: `Bearer ${token}` },
+        signal: controller.signal,
+      });
+      if (!resp.ok) {
+        if (!cancelled) setFailed(true);
+        return;
+      }
+
+      if (kind === "text") {
+        const buf = await resp.arrayBuffer();
+        if (cancelled) return;
+        setText(new TextDecoder("utf-8").decode(buf));
+        return;
+      }
+
+      if (kind === "image") {
+        const blob = await resp.blob();
+        if (cancelled) return;
+        objectUrl = URL.createObjectURL(blob);
+        setImgUrl(objectUrl);
+        return;
+      }
+
+      // pdf：只渲染第 1 页，不做 bbox 高亮（文档列表没有定位信息）
+      const pdfjsLib = await import("pdfjs-dist/legacy/build/pdf");
+      pdfjsLib.GlobalWorkerOptions.workerSrc = new URL(
+        "pdfjs-dist/legacy/build/pdf.worker.min.js",
+        import.meta.url
+      ).toString();
+      const buf = await resp.arrayBuffer();
+      const pdf = await pdfjsLib.getDocument({ data: buf }).promise;
+      if (cancelled) return;
+      const page = await pdf.getPage(1);
+      if (cancelled) return;
+      const viewport = page.getViewport({ scale: 1.5 });
+      const canvas = canvasRef.current;
+      if (!canvas) return;
+      canvas.width = viewport.width;
+      canvas.height = viewport.height;
+      await page.render({ canvasContext: canvas.getContext("2d")!, viewport }).promise;
+    }
+
+    load().catch((e) => {
+      if (cancelled) return;
+      console.error("文档预览失败", e);
+      setFailed(true);
+    });
+
+    return () => {
+      cancelled = true;
+      controller.abort();
+      if (objectUrl) URL.revokeObjectURL(objectUrl);
+    };
+  }, [doc.doc_id, kind, token]);
+
+  return (
+    <div className="modal-mask" onClick={onClose}>
+      <div className="modal-card doc-preview-card" onClick={(e) => e.stopPropagation()}>
+        <div className="modal-head">
+          <b className="modal-title" title={doc.filename}>{doc.filename}</b>
+          <div className="doc-preview-head-acts">
+            <button
+              className="btn btn-sm"
+              onClick={() => downloadOriginal(doc.doc_id, doc.filename, token)}
+              title="下载原文件"
+            >
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9"
+                strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <path d="M12 3.4v11" />
+                <path d="M7.6 10.4 12 14.8l4.4-4.4" />
+                <path d="M4.4 19.6h15.2" />
+              </svg>
+              下载
+            </button>
+            <span className="modal-close" onClick={onClose}>✕ 关闭</span>
+          </div>
+        </div>
+        <div className="doc-preview-body">
+          {kind === "unsupported" ? (
+            <div className="doc-preview-hint">该格式不支持在线预览，请下载查看</div>
+          ) : failed ? (
+            <div className="doc-preview-hint">预览失败，请稍后重试</div>
+          ) : kind === "text" ? (
+            text === null ? (
+              <div className="doc-preview-hint">加载中…</div>
+            ) : /\.csv$/i.test(doc.filename) ? (
+              <CsvTable text={text} />
+            ) : (
+              <pre className="doc-preview-pre">{text}</pre>
+            )
+          ) : kind === "image" ? (
+            imgUrl ? <img className="doc-preview-img" src={imgUrl} alt={doc.filename} /> : <div className="doc-preview-hint">加载中…</div>
+          ) : (
+            <canvas ref={canvasRef} className="pdf-canvas" />
+          )}
+        </div>
       </div>
     </div>
   );
@@ -248,29 +346,30 @@ export function LoginPage({ onLogin }: { onLogin: (u: any) => void }) {
   };
 
   return (
-    <div style={{ minHeight: "100vh", display: "flex", alignItems: "center", justifyContent: "center", background: "#f6f8fc" }}>
-      <div style={{ background: "#fff", padding: 40, borderRadius: 14, boxShadow: "0 4px 20px rgba(0,0,0,.08)", width: 340 }}>
-        <h2 style={{ marginBottom: 6 }}>Multi-RAG 知识库</h2>
-        <p style={{ color: "#888", fontSize: 13, marginBottom: 24 }}>企业知识库问答系统 · 请登录</p>
+    <div className="login-wrap">
+      <div className="login-card">
+        <div className="login-logo">MR</div>
+        <h2 className="login-title">Multi-RAG 知识库</h2>
+        <p className="login-sub">企业知识库问答系统 · 请登录</p>
         <input
+          className="input"
           value={username}
           onChange={(e) => setUsername(e.target.value)}
           placeholder="用户名"
-          style={{ width: "100%", padding: "10px 12px", marginBottom: 12, border: "1px solid #dfe6e9", borderRadius: 6 }}
         />
         <input
+          className="input"
           type="password"
           value={password}
           onChange={(e) => setPassword(e.target.value)}
           onKeyDown={(e) => e.key === "Enter" && submit()}
           placeholder="密码"
-          style={{ width: "100%", padding: "10px 12px", marginBottom: 12, border: "1px solid #dfe6e9", borderRadius: 6 }}
         />
-        {err && <div style={{ color: "#dc2626", fontSize: 13, marginBottom: 8 }}>{err}</div>}
-        <button onClick={submit} style={{ width: "100%", padding: "10px", background: "#2563eb", color: "#fff", border: "none", borderRadius: 6, cursor: "pointer" }}>
+        {err && <div className="form-error">{err}</div>}
+        <button className="btn btn-primary btn-block" onClick={submit}>
           登录
         </button>
-        <div style={{ marginTop: 16, fontSize: 12, color: "#aaa" }}>
+        <div className="login-foot">
           测试账号：admin / hr / finance / rd（口令见 .env 的 SEED_*_PASSWORD）
         </div>
       </div>
@@ -282,16 +381,32 @@ export default function App() {
   const [user, setUser] = useState<any>(() => {
     try { return JSON.parse(sessionStorage.getItem(SS_USER) || "null"); } catch { return null; }
   });
-  const [view, setView] = useState<"chat" | "admin" | "graph">("chat");
+  // 默认浅色主题；切换后写回 localStorage，并把主题挂到 <html data-theme> 上
+  const [theme, setTheme] = useState<"light" | "dark">(() => {
+    try { return localStorage.getItem(THEME_KEY) === "dark" ? "dark" : "light"; } catch { return "light"; }
+  });
+  useEffect(() => {
+    document.documentElement.dataset.theme = theme;
+    try { localStorage.setItem(THEME_KEY, theme); } catch {}
+  }, [theme]);
+  const [view, setView] = useState<"chat" | "admin">("chat");
   const [convs, setConvs] = useState<Conversation[]>([]);
   const [currentId, setCurrentId] = useState<string | null>(null);
   const [input, setInput] = useState("");
   const [docs, setDocs] = useState<any[]>([]);
+  // 上传命中内容去重时的提示文案
+  const [uploadHint, setUploadHint] = useState("");
   const [busy, setBusy] = useState(false);
   const [preview, setPreview] = useState<Source | null>(null);
+  // 文档库里的原文件预览（PDF 首页 / 图片 / 纯文本）
+  const [docPreview, setDocPreview] = useState<DocRef | null>(null);
   const [depts, setDepts] = useState<any[]>([]);
   const [uploadDept, setUploadDept] = useState<string>("");
+  // 对话附件：随问题一起发送，默认不入库（勾选"同时入库"才落库）
+  const [pendingFiles, setPendingFiles] = useState<File[]>([]);
+  const [saveToKb, setSaveToKb] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
+  const attachRef = useRef<HTMLInputElement>(null);
   const msgEndRef = useRef<HTMLDivElement>(null);
 
   const current = convs.find((c) => c.id === currentId);
@@ -399,7 +514,9 @@ export default function App() {
   const ask = async () => {
     if (!input.trim() || busy) return;
     const q = input.trim();
+    const filesToSend = pendingFiles;
     setInput("");
+    setPendingFiles([]);
     setBusy(true);
 
     // 确保有当前会话
@@ -411,15 +528,32 @@ export default function App() {
       cid = conv.id;
     }
 
-    updateCurrentMsgs((m) => [...m, { role: "user", text: q }]);
+    updateCurrentMsgs((m) => [
+      ...m,
+      { role: "user", text: q, attachments: filesToSend.map((f) => f.name) },
+    ]);
     updateCurrentMsgs((m) => [...m, { role: "bot", text: "" }]);
 
     try {
-      const res = await fetch("/api/qa/ask", {
-        method: "POST",
-        headers: authHeaders(),
-        body: JSON.stringify({ question: q }),
-      });
+      // 有附件走 multipart（附件当轮解析）；没有附件走原来的 JSON 接口
+      let res: Response;
+      if (filesToSend.length > 0) {
+        const fd = new FormData();
+        fd.append("question", q);
+        filesToSend.forEach((f) => fd.append("files", f));
+        if (saveToKb) fd.append("save_to_kb", "true");
+        res = await fetch("/api/qa/ask/with-files", {
+          method: "POST",
+          headers: { Authorization: `Bearer ${user.token}` },
+          body: fd,
+        });
+      } else {
+        res = await fetch("/api/qa/ask", {
+          method: "POST",
+          headers: authHeaders(),
+          body: JSON.stringify({ question: q }),
+        });
+      }
 
       if (res.status === 401) {
         sessionStorage.removeItem(SS_USER);
@@ -427,10 +561,25 @@ export default function App() {
         return;
       }
 
+      if (!res.ok) {
+        // 400（类型/大小/解析失败）与 403（无入库权限）要把后端原因直接告诉用户
+        const body = await res.json().catch(() => null);
+        updateCurrentMsgs((m) => {
+          const copy = [...m];
+          copy[copy.length - 1] = {
+            role: "bot",
+            text: `⚠️ ${body?.detail || "请求失败，请稍后重试"}`,
+          };
+          return copy;
+        });
+        return;
+      }
+
       const reader = res.body!.getReader();
       const decoder = new TextDecoder();
       let botText = "";
       let sources: Source[] = [];
+      let attachNotes: AttachMeta[] = [];
       let eventId = "";
       let confidence = 0;
 
@@ -450,7 +599,14 @@ export default function App() {
             if (ln.startsWith("data:")) data += ln.slice(5).trim();
           }
           if (!data) continue;
-          if (event === "sources") {
+          if (event === "attachments") {
+            // 附件解析结果 + 已入库的文档；入库后刷新左侧文档库
+            try {
+              const j = JSON.parse(data);
+              attachNotes = j.attachments || [];
+              if ((j.saved_docs || []).length > 0) setTimeout(loadDocs, 800);
+            } catch {}
+          } else if (event === "sources") {
             sources = JSON.parse(data);
           } else if (event === "error") {
             // 后端在 LLM 失败时发 error 事件，避免前端只看到连接断掉
@@ -473,7 +629,14 @@ export default function App() {
           }
           updateCurrentMsgs((m) => {
             const copy = [...m];
-            copy[copy.length - 1] = { role: "bot", text: botText, sources, event_id: eventId, confidence };
+            copy[copy.length - 1] = {
+              role: "bot",
+              text: botText,
+              sources,
+              event_id: eventId,
+              confidence,
+              attachNotes,
+            };
             return copy;
           });
         }
@@ -508,11 +671,17 @@ export default function App() {
   const upload = async (f: File) => {
     // 有 dept:assign 权限（admin）可从下拉框选部门；其余角色由后端强制归到自己部门
     const deptId = can("dept:assign") ? uploadDept : null;
+    setUploadHint("");
     const fd = new FormData();
     fd.append("file", f);
     if (deptId) fd.append("dept_id", deptId);
     const r = await fetch("/api/documents/upload", { method: "POST", body: fd, headers: { Authorization: `Bearer ${user.token}` } });
-    if (r.ok) { loadDocs(); setTimeout(loadDocs, 2000); return; }
+    if (r.ok) {
+      const body = await r.json().catch(() => null);
+      // 后端按内容哈希去重：同部门同内容直接复用已有文档，这里要明确告诉用户
+      if (body?.deduplicated) setUploadHint(`已存在同内容文档（${f.name}），直接复用，未重复入库`);
+      loadDocs(); setTimeout(loadDocs, 2000); return;
+    }
     // 413（超大小上限）/ 400（类型不支持）要把后端原因告诉用户，而不是笼统的"上传失败"
     const body = await r.json().catch(() => null);
     alert(body?.detail ? `上传失败：${body.detail}` : "上传失败");
@@ -556,126 +725,225 @@ export default function App() {
   return (
     <div className="app">
       <aside className="sidebar">
-        <h2>Multi-RAG 知识库</h2>
-        <div style={{ fontSize: 12, color: "#b2bec3", marginBottom: 8 }}>
-          👤 {user.username} · {user.dept_name || "全部部门"}
-          <span onClick={logout} style={{ marginLeft: 8, color: "#e57373", cursor: "pointer" }}>退出</span>
-        </div>
-        <button onClick={() => setView("chat")}>💬 问答</button>
-        <button onClick={() => setView("graph")}>🕸 知识图谱</button>
-        {can("audit:read") && (
-          <button onClick={() => setView("admin")}>📊 管理后台</button>
-        )}
-        {can("doc:upload") && (
-          <button onClick={() => fileRef.current?.click()}>📄 上传文档</button>
-        )}
-        {can("dept:assign") && (
-          <select
-            value={uploadDept}
-            onChange={(e) => setUploadDept(e.target.value)}
-            onClick={() => {
-              if (depts.length === 0) {
-                fetch("/api/documents/depts", { headers: { Authorization: `Bearer ${user.token}` } })
-                  .then((r) => r.json())
-                  .then(setDepts)
-                  .catch(() => {});
-              }
-            }}
-            style={{ width: "100%", padding: "6px", marginTop: 4, fontSize: 12, background: "#14202b", color: "#dfe6e9", border: "1px solid #2d3436", borderRadius: 4 }}
-            title="选择文档归属部门（留空=公开）"
-          >
-            <option value="">公开（所有人可见）</option>
-            {depts.map((d) => (
-              <option key={d.dept_id} value={d.dept_id}>归部门：{d.name}</option>
-            ))}
-          </select>
-        )}
-        <button onClick={newChat}>🆕 新对话</button>
-        <input ref={fileRef} type="file" hidden accept=".pdf,.docx,.xlsx,.pptx,.txt,.md"
-          onChange={(e) => e.target.files?.[0] && upload(e.target.files[0])} />
-
-        <div style={{ marginTop: 8 }}>
-          <div style={{ fontSize: 12, color: "#888", marginBottom: 4 }}>会话（{convs.length}）</div>
-          {convs.map((c) => (
-            <div key={c.id} onClick={() => setCurrentId(c.id)}
-              style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 6, padding: "6px 8px", borderRadius: 4, cursor: "pointer", background: c.id === currentId ? "#0984e3" : "transparent", color: c.id === currentId ? "#fff" : "#b2bec3", fontSize: 12 }}>
-              <span style={{ flex: 1, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{c.title}</span>
-              <span onClick={(e) => { e.stopPropagation(); deleteConv(c.id, c.title); }}
-                style={{ color: "#e57373", cursor: "pointer", fontSize: 12 }} title="删除会话">✕</span>
-            </div>
-          ))}
+        <div className="brand">
+          <div className="brand-mark">MR</div>
+          <h2 className="brand-title">Multi-RAG 知识库</h2>
         </div>
 
-        <div style={{ marginTop: 12 }}>
-          <div style={{ fontSize: 12, color: "#888", marginBottom: 4 }}>文档库（{docs.length}）</div>
-          {docs.length === 0 && <div style={{ fontSize: 12, color: "#aaa", padding: "8px 0" }}>暂无文档，请先上传</div>}
-          {docs.map((d) => (
-            <div key={d.doc_id} className="doc-item" style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 6 }}>
-              <span style={{ flex: 1, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }} title={d.error ? `${d.filename}\n失败原因：${d.error}` : d.filename}>
-                {d.filename} · {STATUS_MAP[d.status] || d.status}
-                {d.status === "ready" && d.chunk_count > 0 && <span style={{ color: "#999" }}>({d.chunk_count}块)</span>}
-                {d.status === "failed" && d.error && <span style={{ color: "#e57373" }} title={d.error}>（{d.error.slice(0, 24)}…）</span>}
-              </span>
-              {can("doc:delete") && (
-                <button onClick={() => deleteDoc(d.doc_id, d.filename)}
-                  style={{ background: "none", border: "none", color: "#e57373", cursor: "pointer", fontSize: 14, padding: 0 }} title="删除">✕</button>
-              )}
+        <div className="user-chip">
+          <span className="user-avatar">👤</span>
+          <span className="user-name">{user.username} · {user.dept_name || "全部部门"}</span>
+          <button className="link-btn" onClick={logout}>退出</button>
+        </div>
+
+        <nav className="nav">
+          <button className={`nav-item${view === "chat" ? " active" : ""}`} onClick={() => setView("chat")} title="问答">
+            <span className="nav-ico">💬</span>{" "}<span className="nav-label">问答</span>
+          </button>
+          {can("audit:read") && (
+            <button className={`nav-item${view === "admin" ? " active" : ""}`} onClick={() => setView("admin")} title="管理后台">
+              <span className="nav-ico">📊</span>{" "}<span className="nav-label">管理后台</span>
+            </button>
+          )}
+        </nav>
+
+        <div className="side-actions">
+          {can("doc:upload") && (
+            <button className="btn btn-sm btn-block" onClick={() => fileRef.current?.click()} title="上传文档">
+              <span>📄</span>{" "}<span className="btn-label">上传文档</span>
+            </button>
+          )}
+          {can("dept:assign") && (
+            <select
+              className="select"
+              value={uploadDept}
+              onChange={(e) => setUploadDept(e.target.value)}
+              onClick={() => {
+                if (depts.length === 0) {
+                  fetch("/api/documents/depts", { headers: { Authorization: `Bearer ${user.token}` } })
+                    .then((r) => r.json())
+                    .then(setDepts)
+                    .catch(() => {});
+                }
+              }}
+              title="选择文档归属部门（留空=公开）"
+            >
+              <option value="">公开（所有人可见）</option>
+              {depts.map((d) => (
+                <option key={d.dept_id} value={d.dept_id}>归部门：{d.name}</option>
+              ))}
+            </select>
+          )}
+          <button className="btn btn-primary btn-sm btn-block" onClick={newChat} title="新对话">
+            <span>🆕</span>{" "}<span className="btn-label">新对话</span>
+          </button>
+          <input ref={fileRef} type="file" hidden accept=".pdf,.docx,.xlsx,.pptx,.txt,.md,.csv,.png,.jpg,.jpeg,.bmp,.tif,.tiff,.webp"
+            onChange={(e) => { if (e.target.files?.[0]) upload(e.target.files[0]); e.target.value = ""; }} />
+          {uploadHint && <div className="upload-hint">{uploadHint}</div>}
+        </div>
+
+        <div className="side-scroll">
+          <section className="side-section">
+            <div className="side-section-head">会话（{convs.length}）</div>
+            <div className="conv-list">
+              {convs.map((c) => (
+                <div key={c.id} className={`conv-item${c.id === currentId ? " active" : ""}`} onClick={() => setCurrentId(c.id)}>
+                  <span className="conv-title">{c.title}</span>
+                  <button className="conv-del" onClick={(e) => { e.stopPropagation(); deleteConv(c.id, c.title); }} title="删除会话">✕</button>
+                </div>
+              ))}
             </div>
-          ))}
+          </section>
+
+          <section className="side-section">
+            <div className="side-section-head">文档库（{docs.length}）</div>
+            {docs.length === 0 && <div className="side-empty">暂无文档，请先上传</div>}
+            <div className="doc-list">
+              {docs.map((d) => (
+                <div key={d.doc_id} className="doc-item">
+                  <span className={`status-dot ${d.status}`} />
+                  <span className="doc-name" title={d.error ? `${d.filename}\n失败原因：${d.error}` : d.filename}>
+                    {d.filename} · {STATUS_MAP[d.status] || d.status}
+                    {d.status === "ready" && d.chunk_count > 0 && <span className="doc-chunks">({d.chunk_count}块)</span>}
+                    {d.status === "failed" && d.error && <span className="doc-error" title={d.error}>（{d.error.slice(0, 24)}…）</span>}
+                  </span>
+                  <span className="doc-actions">
+                    <button
+                      className="doc-act"
+                      onClick={() => setDocPreview({ doc_id: d.doc_id, filename: d.filename })}
+                      title="预览"
+                      aria-label="预览"
+                      disabled={d.status !== "ready"}
+                    >
+                      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9"
+                        strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                        <path d="M2.4 12S6 5.9 12 5.9 21.6 12 21.6 12 18 18.1 12 18.1 2.4 12 2.4 12z" />
+                        <circle cx="12" cy="12" r="2.8" />
+                      </svg>
+                    </button>
+                    {can("doc:download") && (
+                      <button
+                        className="doc-act"
+                        onClick={() => downloadOriginal(d.doc_id, d.filename, user.token)}
+                        title="下载原文件"
+                        aria-label="下载原文件"
+                      >
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9"
+                          strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                          <path d="M12 3.4v11" />
+                          <path d="M7.6 10.4 12 14.8l4.4-4.4" />
+                          <path d="M4.4 19.6h15.2" />
+                        </svg>
+                      </button>
+                    )}
+                  </span>
+                  {can("doc:delete") && (
+                    <button className="doc-del" onClick={() => deleteDoc(d.doc_id, d.filename)} title="删除">✕</button>
+                  )}
+                </div>
+              ))}
+            </div>
+          </section>
         </div>
       </aside>
 
       {view === "chat" ? (
         <main className="main">
-          <div className="chat-header">
-            企业知识库问答
-            <span style={{ fontSize: 12, color: "#888", fontWeight: "normal" }}>
-              {docs.some((d) => d.status === "ready") ? `${docs.filter((d) => d.status === "ready").length} 份文档可用` : "知识库为空"}
-            </span>
-          </div>
+          <header className="chat-header">
+            <div className="chat-head-main">
+              <h2 className="chat-title">企业知识库问答</h2>
+              <div className="chat-meta">
+                {docs.some((d) => d.status === "ready") ? `${docs.filter((d) => d.status === "ready").length} 份文档可用` : "知识库为空"}
+              </div>
+            </div>
+            <div className="chat-head-actions">
+              <button
+                className="icon-btn"
+                onClick={() => setTheme(theme === "dark" ? "light" : "dark")}
+                title="切换主题"
+                aria-label="切换主题"
+              >
+                {theme === "dark" ? (
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9"
+                    strokeLinecap="round" aria-hidden="true">
+                    <circle cx="12" cy="12" r="4.2" />
+                    <path d="M12 2.6v2.2M12 19.2v2.2M2.6 12h2.2M19.2 12h2.2M5.4 5.4l1.6 1.6M17 17l1.6 1.6M18.6 5.4L17 7M7 17l-1.6 1.6" />
+                  </svg>
+                ) : (
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9"
+                    strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                    <path d="M20.4 14.9A8.7 8.7 0 1 1 9.1 3.6a6.9 6.9 0 0 0 11.3 11.3z" />
+                  </svg>
+                )}
+              </button>
+            </div>
+          </header>
           <div className="messages">
             {msgs.length === 0 && (
-              <div style={{ textAlign: "center", color: "#aaa", marginTop: 80 }}>
-                <div style={{ fontSize: 48 }}>📚</div>
+              <div className="empty-state">
+                <div className="es-icon">📚</div>
                 <p>上传文档后，在此输入问题开始问答</p>
               </div>
             )}
             {msgs.map((m, i) => (
               <div key={i} className={`msg ${m.role}`}>
                 {m.text || "思考中…"}
+                {m.attachments && m.attachments.length > 0 && (
+                  <div className="msg-attach-row">
+                    {m.attachments.map((n, k) => (
+                      <span key={k} className="msg-attach">📎 {n}</span>
+                    ))}
+                  </div>
+                )}
+                {m.role === "bot" && m.attachNotes && m.attachNotes.length > 0 && (
+                  <div className="msg-notes">
+                    {m.attachNotes.map((a, k) => (
+                      <div key={k} className={`note-row${a.ok ? "" : " fail"}`}>
+                        {a.ok
+                          ? `📎 ${a.name}：已解析 ${a.chunks} 块${a.truncated ? "（按相关性截断）" : ""}`
+                          : `⚠️ ${a.name}：${a.error || "解析失败"}`}
+                      </div>
+                    ))}
+                  </div>
+                )}
                 {m.role === "bot" && m.confidence !== undefined && m.text && (
-                  <div style={{ fontSize: 12, color: m.confidence >= 0.3 ? "#0d9488" : "#d97706", marginTop: 4 }}>
+                  <div className={`confidence ${m.confidence >= 0.3 ? "ok" : "warn"}`}>
                     置信度 {Math.round((m.confidence || 0) * 100)}%
-                    {(m.confidence || 0) < 0.2 && <span style={{ color: "#d97706" }}>（资料可能不足）</span>}
+                    {(m.confidence || 0) < 0.2 && <span className="conf-hint">（资料可能不足）</span>}
                   </div>
                 )}
                 {m.sources && m.sources.length > 0 && (
                   <div className="sources">
-                    {m.sources.map((s, j) => (
-                      <span key={j} title={s.content}
-                        onClick={() => {
-                          // 只有 PDF 且有 doc_id 才弹高亮预览
-                          if (s.doc_id && s.filename?.toLowerCase().endsWith(".pdf")) {
-                            setPreview(s);
-                          }
-                        }}
-                        style={{
-                          cursor: s.doc_id && s.filename?.toLowerCase().endsWith(".pdf") ? "pointer" : "default",
-                          color: "#2563eb",
-                          textDecoration: "underline",
-                          marginRight: 10,
-                        }}>
-                        [{j + 1}] {s.filename}{s.page_no ? ` p.${s.page_no}` : ""}
-                        {s.doc_id && s.filename?.toLowerCase().endsWith(".pdf") ? " 📄" : ""}
-                      </span>
-                    ))}
+                    <div className="sources-title">引用来源</div>
+                    <div className="sources-chips">
+                      {m.sources.map((s, j) => {
+                        // 附件没有 doc_id，不弹 PDF 预览；用颜色与 📎 区分来源
+                        const isAttach = s.kind === "attachment";
+                        const isPdf = !!s.filename?.toLowerCase().endsWith(".pdf");
+                        // 知识库引用都能点开：PDF 定位到页码+高亮，其余格式打开文档预览
+                        const clickable = !isAttach && !!s.doc_id;
+                        const openSource = () => {
+                          if (!clickable) return;
+                          if (isPdf) setPreview(s);
+                          else setDocPreview({ doc_id: s.doc_id!, filename: s.filename || "文档" });
+                        };
+                        return (
+                          <span key={j} title={isAttach ? "附件仅在本轮问答中可用，无法下载" : s.content}
+                            onClick={openSource}
+                            className={`cite-chip${clickable ? " link" : ""}${isAttach ? " attach" : ""}`}>
+                            [{j + 1}] {s.filename}{s.page_no ? ` p.${s.page_no}` : ""}
+                            {clickable ? (isPdf ? " 📄" : " 👁") : isAttach ? " 📎" : ""}
+                          </span>
+                        );
+                      })}
+                    </div>
                   </div>
                 )}
                 {m.role === "bot" && m.text && m.event_id && !busy && (
                   <div className="feedback">
                     {[
-                      { value: 1, icon: "👍", label: "有帮助", bg: "#e8f5e9" },
-                      { value: -1, icon: "👎", label: "没帮助", bg: "#ffebee" },
+                      { value: 1, icon: "👍", label: "有帮助", dir: "fb-up" },
+                      { value: -1, icon: "👎", label: "没帮助", dir: "fb-down" },
                     ].map((f) => {
                       const active = m.feedback === f.value;
                       return (
@@ -684,15 +952,7 @@ export default function App() {
                           onClick={() => sendFeedback(m.event_id!, f.value)}
                           title={active ? `已标记：${f.label}` : f.label}
                           aria-pressed={active}
-                          style={{
-                            // emoji 不受 color 影响，只能用透明度/背景表示选中态
-                            opacity: active ? 1 : 0.35,
-                            background: active ? f.bg : "transparent",
-                            border: active ? "1px solid #cfd8dc" : "1px solid transparent",
-                            borderRadius: 6,
-                            padding: "2px 6px",
-                            cursor: "pointer",
-                          }}>
+                          className={`fb-btn ${f.dir}${active ? " active" : ""}`}>
                           {f.icon}
                         </button>
                       );
@@ -704,19 +964,49 @@ export default function App() {
             <div ref={msgEndRef} />
           </div>
           <div className="input-bar">
-            <textarea value={input} onChange={(e) => setInput(e.target.value)}
-              onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); ask(); } }}
-              placeholder="输入你的问题…（Enter 发送，Shift+Enter 换行）" rows={2} disabled={busy} />
-            <button onClick={ask} disabled={busy || !input.trim()}>{busy ? "生成中…" : "发送"}</button>
+            <div className="attach-row">
+              <button className="btn btn-sm" onClick={() => attachRef.current?.click()} disabled={busy}
+                title="添加附件：图片 / Excel / CSV / PDF / Word / PPT，随本轮问题解析后参与回答">
+                📎 添加附件
+              </button>
+              {pendingFiles.map((f, i) => (
+                <span key={i} className="attach-chip">
+                  {f.name}（{Math.max(1, Math.round(f.size / 1024))}KB）
+                  <span className="chip-del" onClick={() => setPendingFiles((p) => p.filter((_, k) => k !== i))}>✕</span>
+                </span>
+              ))}
+              {can("doc:upload") && (
+                <label className="ingest-toggle">
+                  <input type="checkbox" checked={saveToKb}
+                    onChange={(e) => setSaveToKb(e.target.checked)} />
+                  同时存入知识库
+                </label>
+              )}
+              {pendingFiles.length === 0 && (
+                <span className="attach-hint">可不加附件直接提问；附件默认只在本次问答中生效</span>
+              )}
+            </div>
+            <div className="input-row">
+              <textarea className="composer" value={input} onChange={(e) => setInput(e.target.value)}
+                onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); ask(); } }}
+                placeholder="输入你的问题…（Enter 发送，Shift+Enter 换行）" rows={2} disabled={busy} />
+              <button className="btn btn-primary send-btn" onClick={ask} disabled={busy || !input.trim()}>{busy ? "生成中…" : "发送"}</button>
+            </div>
+            <input ref={attachRef} type="file" hidden multiple
+              accept=".pdf,.docx,.xlsx,.pptx,.txt,.md,.csv,.png,.jpg,.jpeg,.bmp,.tif,.tiff,.webp"
+              onChange={(e) => {
+                const picked = Array.from(e.target.files || []);
+                if (picked.length) setPendingFiles((p) => [...p, ...picked].slice(0, 3));
+                e.target.value = "";  // 清空，允许再次选择同一个文件
+              }} />
           </div>
         </main>
-      ) : view === "graph" ? (
-        <GraphView token={user.token} />
       ) : (
         <AdminPanel user={user} />
       )}
 
       {preview && <PdfPreview source={preview} token={user.token} onClose={() => setPreview(null)} />}
+      {docPreview && <DocPreviewModal doc={docPreview} token={user.token} onClose={() => setDocPreview(null)} />}
     </div>
   );
 }
@@ -736,45 +1026,49 @@ function AdminPanel({ user }: { user: any }) {
 
   return (
     <main className="main admin">
-      <h2 style={{ marginBottom: 16 }}>知识库健康度</h2>
+      <h2 className="section-title">知识库健康度</h2>
       <div className="card">
         {health && (
-          <>
-            <div className="stat"><b>{health.total_docs}</b>文档总量</div>
-            <div className="stat"><b>{health.ready_docs}</b>已就绪</div>
-            <div className="stat"><b>{health.failed_docs}</b>解析失败</div>
-            <div className="stat"><b>{health.expired_docs}</b>过期文档</div>
-            <div className="stat"><b>{health.blind_docs}</b>零命中盲区</div>
-            <div className="stat"><b>{health.bad_cases}</b>差评反馈</div>
-            <div className="stat"><b>{health.coverage_rate}</b>覆盖率</div>
-          </>
+          <div className="stats-grid">
+            <div className="stat"><span className="stat-label">文档总量</span><b className="stat-value">{health.total_docs}</b></div>
+            <div className="stat"><span className="stat-label">已就绪</span><b className="stat-value">{health.ready_docs}</b></div>
+            <div className="stat"><span className="stat-label">解析失败</span><b className="stat-value">{health.failed_docs}</b></div>
+            <div className="stat"><span className="stat-label">过期文档</span><b className="stat-value">{health.expired_docs}</b></div>
+            <div className="stat"><span className="stat-label">零命中盲区</span><b className="stat-value">{health.blind_docs}</b></div>
+            <div className="stat"><span className="stat-label">差评反馈</span><b className="stat-value">{health.bad_cases}</b></div>
+            <div className="stat"><span className="stat-label">覆盖率</span><b className="stat-value">{health.coverage_rate}</b></div>
+          </div>
         )}
       </div>
-      <h2 style={{ marginBottom: 16 }}>问答审计日志（{logs.length}）</h2>
+      <h2 className="section-title">问答审计日志（{logs.length}）</h2>
       <div className="card">
-        {logs.length === 0 && <div style={{ color: "#aaa" }}>暂无问答记录</div>}
+        {logs.length === 0 && <div className="empty-hint">暂无问答记录</div>}
         {logs.map((l) => (
-          <div key={l.event_id} style={{ padding: "8px 0", borderBottom: "1px solid #eee" }}>
-            <b>Q:</b> {l.question} <span style={{ color: "#999", fontSize: 12 }}>{l.created_at}</span>
-            <br />
-            <b>A:</b> {l.answer}
-            {l.feedback !== null && l.feedback !== undefined && (
-              <span style={{ color: l.feedback === 1 ? "green" : "red", marginLeft: 8 }}>{l.feedback === 1 ? "👍" : "👎"}</span>
-            )}
+          <div key={l.event_id} className="log-row">
+            <div className="log-q">
+              <span><b>Q:</b> {l.question}</span>
+              <span className="log-time">{l.created_at}</span>
+            </div>
+            <div className="log-a">
+              <b>A:</b> {l.answer}
+              {l.feedback !== null && l.feedback !== undefined && (
+                <span className="log-fb">{l.feedback === 1 ? "👍" : "👎"}</span>
+              )}
+            </div>
           </div>
         ))}
       </div>
-      <h2 style={{ marginBottom: 16 }}>操作审计（{opLogs.length}）</h2>
+      <h2 className="section-title">操作审计（{opLogs.length}）</h2>
       <div className="card">
-        {opLogs.length === 0 && <div style={{ color: "#aaa" }}>暂无操作记录</div>}
+        {opLogs.length === 0 && <div className="empty-hint">暂无操作记录</div>}
         {opLogs.map((l) => (
-          <div key={l.id} style={{ padding: "6px 0", borderBottom: "1px solid #eee", fontSize: 13 }}>
-            <span style={{ color: "#999", fontSize: 12 }}>{l.created_at}</span>
-            <b style={{ margin: "0 6px" }}>{l.actor || "-"}</b>
-            <code>{l.action}</code>
-            <span style={{ marginLeft: 6, color: l.result === "success" ? "#2d7d46" : "#c0392b" }}>{l.result}</span>
-            {l.target_id && <span style={{ color: "#666", marginLeft: 6 }}>{l.target_type}:{l.target_id.slice(0, 8)}</span>}
-            {l.detail && <div style={{ color: "#888", fontSize: 12 }}>{l.detail}</div>}
+          <div key={l.id} className="oplog-row">
+            <span className="oplog-time">{l.created_at}</span>
+            <b className="oplog-actor">{l.actor || "-"}</b>
+            <code className="oplog-action">{l.action}</code>
+            <span className={`oplog-result ${l.result === "success" ? "ok" : "fail"}`}>{l.result}</span>
+            {l.target_id && <span className="oplog-target">{l.target_type}:{l.target_id.slice(0, 8)}</span>}
+            {l.detail && <div className="oplog-detail">{l.detail}</div>}
           </div>
         ))}
       </div>

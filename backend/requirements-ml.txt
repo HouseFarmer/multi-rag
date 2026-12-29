@@ -1,0 +1,9 @@
+# 精排（Rerank）可选依赖：装了下述包才能跑真 cross-encoder 精排。
+#
+# 为什么单独拆出来：sentence-transformers 会带上 torch，镜像从 ~600MB 涨到 ~2.5GB。
+# 轻量部署可以不装，把 .env 的 RERANK_BACKEND 设为 lexical（本地词法打分）或 auto（自动降级），
+# 但**不要**在没装的情况下宣称"bge-reranker 精排"——旧实现就是这么静默降级却无从察觉的。
+#
+# 安装：pip install -r requirements-ml.txt
+# Docker：构建时加 --build-arg INSTALL_ML=1（见 backend/Dockerfile）
+sentence-transformers>=3.0.0,<4.0.0

@@ -1,4 +1,4 @@
-"""Celery 任务：异步解析文档 -> 切块 -> 嵌入 -> 写入 Qdrant / ES / PG -> 抽三元组
+"""Celery 任务：异步解析文档 -> 切块 -> 嵌入 -> 写入 Qdrant / ES / PG
 
 可靠性约定（对应 celery_app.py 的 acks_late / reject_on_worker_lost / 超时配置）：
 - 失败一律 **抛出** 异常，让 Celery 记为 FAILED。以前 ``return "error: ..."`` 会被当成成功，
@@ -15,14 +15,10 @@ from .celery_app import celery
 from .config import settings
 from .db import SessionLocal
 from .embedding import embed_texts
-from .graph import save_triples
-from .models import Chunk, DocStatus, Document, KGEdge
+from .models import Chunk, DocStatus, Document
 from .observability import CELERY_TASKS, logger, request_id_ctx
 from .parser import chunk_texts, parse_document
 from . import vectorstore as vs
-
-# 抽三元组的块数上限，控制 LLM 调用量
-_GRAPH_CHUNK_LIMIT = 10
 
 # 错误信息落库长度上限，避免把整段堆栈塞进列里
 _ERROR_MAX_LEN = 500
@@ -33,10 +29,9 @@ class PermanentTaskError(RuntimeError):
 
 
 def _reset_document_index(db: Session, doc: Document) -> None:
-    """重新解析前清掉旧的向量、BM25 索引与切块/三元组记录，避免留下孤儿数据"""
+    """重新解析前清掉旧的向量、BM25 索引与切块记录，避免留下孤儿数据"""
     vs.delete_by_doc(str(doc.id))
     db.query(Chunk).filter(Chunk.doc_id == doc.id).delete(synchronize_session=False)
-    db.query(KGEdge).filter(KGEdge.doc_id == doc.id).delete(synchronize_session=False)
     db.flush()
 
 
@@ -95,16 +90,6 @@ def index_document(db: Session, doc: Document) -> int:
         db.add_all(rows)
 
     doc.chunk_count = len(chunks)
-
-    # 知识图谱：对每块文本抽三元组（失败不影响主流程）
-    try:
-        for pc in chunks[:_GRAPH_CHUNK_LIMIT]:
-            save_triples(db, str(doc.id), pc.text)
-    except Exception as ge:  # noqa: BLE001
-        logger.warning(
-            "graph_extraction_failed",
-            extra={"fields": {"doc_id": str(doc.id), "error": str(ge)[:200]}},
-        )
 
     doc.status = DocStatus.READY
     db.commit()

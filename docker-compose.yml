@@ -55,7 +55,12 @@ services:
       retries: 20
 
   backend:
-    build: ./backend
+    build:
+      context: ./backend
+      # INSTALL_ML=1 时装 sentence-transformers（镜像 +~2GB），用于真 cross-encoder 精排；
+      # 不装则 RERANK_BACKEND=auto 会自动退到本地词法打分，日志与指标里能看到实际后端
+      args:
+        INSTALL_ML: "${INSTALL_ML:-0}"
     container_name: multirag-backend
     env_file: .env
     environment:
@@ -86,7 +91,10 @@ services:
   worker:
     # 用已含 docling 模型的固化镜像，避免每次重建重新下载
     image: multirag-worker:with-models
-    build: ./backend
+    build:
+      context: ./backend
+      args:
+        INSTALL_ML: "${INSTALL_ML:-0}"
     container_name: multirag-worker
     env_file: .env
     environment:

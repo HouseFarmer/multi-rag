@@ -6,7 +6,7 @@
 import pytest
 from fastapi.routing import APIRoute
 
-from app.api import admin, auth, conversations, documents, graph, qa
+from app.api import admin, auth, conversations, documents, qa
 
 
 def _dependency_names(route: APIRoute) -> set[str]:
@@ -34,8 +34,7 @@ def _find_route(router, path: str, method: str) -> APIRoute:
         (qa.router, "/api/qa/ask", "POST", "require_qa_ask"),
         (qa.router, "/api/qa/feedback", "POST", "require_qa_feedback"),
         (qa.router, "/api/qa/history", "GET", "require_qa_history"),
-        # 图谱 / 管理后台
-        (graph.router, "/api/graph", "GET", "require_graph_read"),
+        # 管理后台
         (admin.router, "/api/admin/audit", "GET", "require_audit_read"),
         (admin.router, "/api/admin/audit-logs", "GET", "require_audit_read"),
         (admin.router, "/api/admin/health", "GET", "require_audit_read"),

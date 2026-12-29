@@ -27,6 +27,18 @@ class _FakeDB:
     def refresh(self, obj):
         obj.id = uuid.uuid4()
 
+    def scalars(self, *_a, **_k):
+        # 内容去重查询：这些用例都传新内容，等价于"没有命中重复文档"
+        return _NoDuplicate()
+
+    def execute(self, *_a, **_k):
+        return None
+
+
+class _NoDuplicate:
+    def first(self):
+        return None
+
 
 @pytest.fixture
 def upload_dir(monkeypatch, tmp_path):

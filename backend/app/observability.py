@@ -128,6 +128,12 @@ EMBED_REQUESTS = Counter(
 )
 EMBED_TOKENS = Counter("embedding_tokens_total", "Embedding token 用量")
 
+# ---- 精排：backend 区分 cross_encoder / lexical，status 区分 ok / fallback / error ----
+# 没有这条指标时，"跑的是真精排还是 RRF 顺序"在监控层完全看不出来
+RERANK_CALLS = Counter(
+    "rerank_calls_total", "精排调用次数", ["backend", "status"]
+)
+
 
 # ------------------------------------------------------ 请求 id / 访问日志
 

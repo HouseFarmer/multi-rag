@@ -1,9 +1,11 @@
 from fastapi import FastAPI
+import os
+
 from fastapi.middleware.cors import CORSMiddleware
-from sqlalchemy import text
+from sqlalchemy import select, text
 from sqlalchemy.orm import Session
 
-from .api import admin, auth, conversations, documents, graph, ops, qa
+from .api import admin, auth, conversations, documents, ops, qa
 from .config import settings
 from .db import Base, engine, SessionLocal
 from .http_security import SecurityHeadersMiddleware
@@ -51,6 +53,11 @@ def _ensure_columns_and_seed():
             conn.execute(text("ALTER TABLE documents ADD COLUMN hit_count INTEGER NOT NULL DEFAULT 0"))
         if "error_message" not in dcols:
             conn.execute(text("ALTER TABLE documents ADD COLUMN error_message TEXT"))
+        if "file_hash" not in dcols:
+            conn.execute(text("ALTER TABLE documents ADD COLUMN file_hash VARCHAR(64)"))
+            conn.execute(
+                text("CREATE INDEX IF NOT EXISTS ix_documents_file_hash ON documents (file_hash)")
+            )
 
     db = SessionLocal()
     try:
@@ -116,10 +123,40 @@ def _seed_users(db: Session, depts: dict) -> None:
             user.dept_id = depts[dept].id
 
 
+def _missing_source_files(rows: list[tuple[str, str | None]]) -> list[str]:
+    """巡检：找出"有记录但源文件不在磁盘"的文档。
+
+    只告警不改状态——静默把状态改掉会让"能检索到、点开却 404"更难排查；
+    运维据此决定重新上传还是清理索引。
+    """
+    return [name for name, path in rows if not path or not os.path.exists(path)]
+
+
+def _warn_missing_source_files():
+    from .models import Document
+
+    db = SessionLocal()
+    try:
+        rows = db.execute(select(Document.filename, Document.file_path)).all()
+    except Exception as e:  # noqa: BLE001 - 巡检失败不能挡住启动
+        logger.warning("documents_integrity_check_failed", extra={"fields": {"error": str(e)}})
+        return
+    finally:
+        db.close()
+
+    missing = _missing_source_files(list(rows))
+    if missing:
+        logger.warning(
+            "documents_missing_files",
+            extra={"fields": {"count": len(missing), "documents": missing[:10]}},
+        )
+
+
 @app.on_event("startup")
 def on_startup():
     Base.metadata.create_all(bind=engine)
     _ensure_columns_and_seed()
+    _warn_missing_source_files()
     try:
         vs.ensure_collections()
     except Exception as e:  # noqa: BLE001
@@ -133,5 +170,4 @@ app.include_router(conversations.router)
 app.include_router(documents.router)
 app.include_router(qa.router)
 app.include_router(admin.router)
-app.include_router(graph.router)
 app.include_router(ops.router)  # /health /health/live /health/ready /metrics

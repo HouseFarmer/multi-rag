@@ -12,7 +12,15 @@ class Settings(BaseSettings):
 
     # 上传限制：解析失败的最大来源是"用户传了不该传的东西"，在入口就拦住
     max_upload_mb: int = 50
-    allowed_extensions: str = ".pdf,.docx,.xlsx,.pptx,.txt,.md"
+    # 图片（png/jpg 等）走 OCR，csv 按表格还原，都属于"多模态文档"
+    allowed_extensions: str = (
+        ".pdf,.docx,.xlsx,.xls,.pptx,.txt,.md,.csv,"
+        ".png,.jpg,.jpeg,.bmp,.tif,.tiff,.webp"
+    )
+
+    # 对话附件：随问题临时上传（不落库，除非显式选择"同时存入知识库"）
+    chat_attach_max_files: int = 3
+    chat_attach_max_mb: int = 10
 
     # 登录限流（防口令爆破）：窗口内失败次数超限即锁定该账号/IP
     login_max_attempts: int = 5
@@ -63,8 +71,20 @@ class Settings(BaseSettings):
     top_k_bm25: int = 20
     top_n_rerank: int = 8
 
+    # 精排后端：auto / cross_encoder / lexical / off
+    # auto：装了 sentence-transformers 就用 bge-reranker，否则退到本地词法打分（并在日志里说明）
+    # cross_encoder：强制要求模型可用，缺依赖直接报错，避免"以为有精排其实是 RRF 顺序"
+    # lexical：纯本地词法打分，零依赖，适合轻量部署
+    rerank_backend: str = "auto"
+    rerank_model: str = "BAAI/bge-reranker-base"
+
     # 解析后端：light / mineru / docling
     parser_backend: str = "light"
+
+    # 多模态解析：图片 OCR / 扫描件 PDF 兜底 OCR / PDF 表格结构还原
+    ocr_enabled: bool = True
+    ocr_lang: str = "ch+eng"          # tesseract 语言包，逗号用 + 连接
+    pdf_table_extraction: bool = True
 
     # 种子账号口令：仓库里不保留任何默认口令，只从 .env 读取
     # 未设置时不会创建对应账号；设置后每次启动会把该账号口令重置为该值
@@ -85,7 +105,20 @@ class Settings(BaseSettings):
             )
         if self.embed_batch_size <= 0:
             raise ValueError(f"EMBED_BATCH_SIZE 必须大于 0，当前为 {self.embed_batch_size}")
+        if self.rerank_backend not in ("auto", "cross_encoder", "lexical", "off"):
+            raise ValueError(
+                "RERANK_BACKEND 只能是 auto / cross_encoder / lexical / off，"
+                f"当前为 {self.rerank_backend}"
+            )
+        if self.chat_attach_max_files <= 0:
+            raise ValueError(
+                f"CHAT_ATTACH_MAX_FILES 必须大于 0，当前为 {self.chat_attach_max_files}"
+            )
         return self
+
+    @property
+    def chat_attach_max_bytes(self) -> int:
+        return self.chat_attach_max_mb * 1024 * 1024
 
     @property
     def cors_origins_list(self) -> list[str]:

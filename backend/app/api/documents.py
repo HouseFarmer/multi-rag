@@ -1,6 +1,6 @@
 """文档上传 / 列表 / 状态 / 删除（权限点 + 部门数据范围）"""
+import hashlib
 import os
-import re
 import uuid
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, UploadFile
@@ -15,6 +15,7 @@ from ..db import get_db
 from ..models import Chunk, Dept, Document, DocStatus
 from ..observability import current_request_id, logger
 from ..permissions import Permission, has_permission
+from ..storage import safe_filename as _safe_filename
 from ..tasks import parse_document_task
 from ..vectorstore import delete_by_doc
 from .auth import require_permission
@@ -23,17 +24,6 @@ router = APIRouter(prefix="/api/documents", tags=["documents"])
 
 # 边写边校验大小的分块大小
 _WRITE_CHUNK = 1 << 20
-
-
-def _safe_filename(name: str | None) -> str:
-    """只保留文件名本身：去掉目录部分与控制字符，限制长度。
-
-    上传的文件名会进数据库、日志与 Content-Disposition，
-    带 ``../`` 或换行的名字既会污染日志，也可能被下游当成路径使用。
-    """
-    base = os.path.basename((name or "").replace("\\", "/"))
-    base = re.sub(r"[\x00-\x1f\x7f]", "", base).strip()
-    return base[:200] or "unnamed"
 
 
 def _save_upload(file: UploadFile, dest: str, limit: int) -> int:
@@ -74,6 +64,86 @@ def _ensure_document_visible(user: dict, doc: Document) -> None:
         raise HTTPException(status_code=403, detail="无权访问该文档")
 
 
+def _file_sha256(path: str) -> str:
+    """文件内容指纹：分块读，避免大文件占内存"""
+    digest = hashlib.sha256()
+    with open(path, "rb") as f:
+        for block in iter(lambda: f.read(_WRITE_CHUNK), b""):
+            digest.update(block)
+    return digest.hexdigest()
+
+
+def _find_duplicate(db: Session, digest: str, dept_id: str | None) -> Document | None:
+    """同部门内内容相同的文档只保留一份。
+
+    不跨部门复用：否则 A 部门上传同一份文件会拿到 B 部门私有文档的记录，
+    等于绕过了数据范围隔离。
+    """
+    stmt = select(Document).where(
+        Document.file_hash == digest, Document.status != DocStatus.FAILED
+    )
+    stmt = stmt.where(
+        Document.dept_id.is_(None) if dept_id is None else Document.dept_id == dept_id
+    )
+    return db.scalars(stmt.order_by(Document.created_at.asc())).first()
+
+
+def create_document_record(
+    db: Session,
+    user: dict,
+    *,
+    filename: str,
+    saved_path: str,
+    size: int,
+    mime_type: str | None = None,
+    dept_id: str | None = None,
+) -> tuple[Document, bool]:
+    """落一条文档记录并触发异步解析，返回 (文档, 是否命中重复)。
+
+    上传接口与"对话附件同时存入知识库"共用这一处归属与去重规则：
+    - 有 dept:assign（admin）：可指定部门，不填则公开
+    - 其余角色：强制归到自己部门，忽略前端传值
+    - 同部门同内容（sha256 一致）直接复用已有文档，并删除本次落盘副本
+    """
+    final_dept = dept_id if has_permission(user, Permission.DEPT_ASSIGN) else user.get("dept_id")
+    digest = _file_sha256(saved_path)
+
+    existing = _find_duplicate(db, digest, final_dept)
+    if existing is not None:
+        try:
+            os.remove(saved_path)
+        except OSError:
+            pass
+        logger.info(
+            "document_deduplicated",
+            extra={
+                "fields": {
+                    "doc_id": str(existing.id),
+                    "filename": filename,
+                    "existing_filename": existing.filename,
+                }
+            },
+        )
+        return existing, True
+
+    doc = Document(
+        filename=filename,
+        file_path=saved_path,
+        mime_type=mime_type,
+        size_bytes=size,
+        dept_id=final_dept,
+        file_hash=digest,
+        status=DocStatus.PENDING,
+    )
+    db.add(doc)
+    db.commit()
+    db.refresh(doc)
+
+    # 触发异步解析，并把当前请求的 trace id 传给 worker
+    parse_document_task.delay(str(doc.id), request_id=current_request_id())
+    return doc, False
+
+
 
 @router.get("/depts")
 def list_depts(
@@ -107,25 +177,17 @@ def upload(
     saved_path = os.path.join(settings.upload_dir, f"{uuid.uuid4().hex}{ext}")
     size = _save_upload(file, saved_path, settings.max_upload_bytes)
 
-    # 权限规则：
-    # - 有 dept:assign 的角色（admin）：可指定 dept_id（不填则归为公开 None）
-    # - 其余角色：强制归到自己部门，忽略前端传的 dept_id
-    if has_permission(user, Permission.DEPT_ASSIGN):
-        final_dept = dept_id  # 可为 None（公开）
-    else:
-        final_dept = user.get("dept_id")
-
-    doc = Document(
+    # 归属规则（admin 可指定部门，其余角色强制本部门）与内容去重都收敛在 create_document_record 里
+    doc, deduplicated = create_document_record(
+        db,
+        user,
         filename=filename,
-        file_path=saved_path,
+        saved_path=saved_path,
+        size=size,
         mime_type=file.content_type,
-        size_bytes=size,
-        dept_id=final_dept,
-        status=DocStatus.PENDING,
+        dept_id=dept_id,
     )
-    db.add(doc)
-    db.commit()
-    db.refresh(doc)
+    final_dept = str(doc.dept_id) if doc.dept_id else None
 
     logger.info(
         "document_uploaded",
@@ -135,6 +197,7 @@ def upload(
                 "filename": filename,
                 "size_bytes": size,
                 "dept_id": final_dept,
+                "deduplicated": deduplicated,
             }
         },
     )
@@ -147,12 +210,10 @@ def upload(
         filename=filename,
         size_bytes=size,
         dept_id=final_dept,
+        deduplicated=deduplicated,
     )
 
-    # 触发异步解析，并把当前请求的 trace id 传给 worker
-    parse_document_task.delay(str(doc.id), request_id=current_request_id())
-
-    return {"doc_id": str(doc.id), "status": doc.status}
+    return {"doc_id": str(doc.id), "status": doc.status, "deduplicated": deduplicated}
 
 
 @router.get("")

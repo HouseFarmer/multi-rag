@@ -6,7 +6,7 @@ import pytest
 
 from app import embedding, tasks
 from app import vectorstore as vs
-from app.models import Chunk, DocStatus, KGEdge
+from app.models import Chunk, DocStatus
 from app.parser import ParsedChunk
 
 
@@ -72,7 +72,6 @@ def pipeline(monkeypatch):
         "embed_calls": [],
         "upserts": [],
         "deleted": [],
-        "triples": [],
         "chunks": _chunks(5),
         "embed_delta": 0,  # 负值表示故意少返回向量，模拟服务异常
     }
@@ -97,7 +96,6 @@ def pipeline(monkeypatch):
     monkeypatch.setattr(tasks, "chunk_texts", lambda parsed, _size, _overlap: list(parsed))
     monkeypatch.setattr(tasks, "embed_texts", fake_embed)
     monkeypatch.setattr(tasks, "vs", fake_vs)
-    monkeypatch.setattr(tasks, "save_triples", lambda _db, _doc_id, text: state["triples"].append(text))
     monkeypatch.setattr(tasks.settings, "embed_batch_size", 2)
     return state
 
@@ -131,7 +129,7 @@ def test_index_document_resets_old_index_before_writing(pipeline):
     # 先清理，再写入
     assert pipeline["events"][0] == "delete_index"
     assert pipeline["deleted"] == [str(doc.id)]
-    assert [model for model, _ in db.queried] == [Chunk, KGEdge]
+    assert [model for model, _ in db.queried] == [Chunk]
     assert all(q.deleted for _, q in db.queried)
     assert db.flushes == 1
 
@@ -160,15 +158,6 @@ def test_index_document_rejects_empty_document(pipeline):
 
     # 空文档不应该先把旧索引删掉
     assert pipeline["deleted"] == []
-
-
-def test_index_document_caps_graph_extraction(pipeline):
-    pipeline["chunks"] = _chunks(15)
-    db = _FakeSession()
-
-    tasks.index_document(db, _doc())
-
-    assert len(pipeline["triples"]) == 10
 
 
 # ---------- embedding.embed_texts ----------
