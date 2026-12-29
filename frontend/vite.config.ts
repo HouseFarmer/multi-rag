@@ -12,7 +12,9 @@ export default defineConfig({
       interval: 300,
     },
     proxy: {
-      "/api": "http://backend:8000",
+      // 默认指向 docker compose 里的后端服务名；
+      // 本地直接跑后端（不经 docker）时用 VITE_API_TARGET 覆盖，例如 http://127.0.0.1:8010
+      "/api": process.env.VITE_API_TARGET ?? "http://backend:8000",
     },
   },
   optimizeDeps: {

@@ -16,7 +16,6 @@ export type Permission =
   | "qa:ask"
   | "qa:feedback"
   | "qa:history"
-  | "graph:read"
   | "audit:read";
 
 export interface SessionUser {
