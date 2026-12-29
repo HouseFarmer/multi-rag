@@ -9,8 +9,41 @@
 | 后端 | Python 3.11 / FastAPI 0.115 / SQLAlchemy 2.0 / Celery 5 |
 | 前端 | React 19 / TypeScript 5 / Vite 6 |
 | 数据 | PostgreSQL 16（业务数据）、Qdrant 1.12（向量）、Elasticsearch 8.11（BM25）、Redis 7（会话 + 队列） |
-| 模型 | OpenAI 兼容的 LLM / Embedding 接口，`BAAI/bge-reranker-base` 精排 |
+| 模型 | OpenAI 兼容的 LLM / Embedding 接口，`BAAI/bge-reranker-base` 精排（缺依赖自动降级为本地词法打分，可显式关闭） |
+| 多模态 | 图片 OCR（tesseract）、扫描件 PDF 兜底 OCR、Excel / CSV / PDF / Word / PPT 表格结构还原为 Markdown |
 | 编排 | Docker Compose |
+
+## 多模态能力
+
+企业知识库里大量内容不是纯文本，本项目在**索引侧**与**对话侧**都补了多模态：
+
+| 能力 | 说明 | 关键实现 |
+| --- | --- | --- |
+| 图片入库 | png / jpg / bmp / tif / webp 上传后 OCR 识别文字，识别结果参与检索 | `backend/app/ocr.py`、`parser.py::_light_image` |
+| 扫描件 PDF | 页面没有文本层时，渲染该页（200dpi）再 OCR，保留页码与整页 bbox 用于前端高亮 | `parser.py::_light_pdf` |
+| 表格结构化 | Excel / CSV / PDF 表格 / Word 表格 / PPT 表格统一转 Markdown 表格；旧实现拼成散行，跨行查询（"6061 的进给量是多少"）必然答不准 | `parser.py::_md_table` |
+| **对话附件** | 输入框 📎 可随问题上传图片 / 表格 / PDF / Word / PPT，当轮解析后**引用排在最前**（`[1]..[k]` 指附件），可勾选"同时存入知识库"复用 | `backend/app/attachments.py`、`POST /api/qa/ask/with-files` |
+
+约束与降级：
+
+- OCR 依赖系统包：`apt-get install -y tesseract-ocr tesseract-ocr-chi-sim`（镜像已内置），缺包时接口会返回明确的安装提示，而不是笼统的"解析失败"；
+- 单个附件解析失败不会拖垮整轮问答，失败原因通过 SSE `attachments` 事件回给前端；
+- 附件默认不落库、不入索引，解析完即删临时文件；限额由 `CHAT_ATTACH_MAX_FILES` / `CHAT_ATTACH_MAX_MB` 控制。
+
+### 精排（Rerank）必须"名副其实"
+
+旧实现里 `sentence-transformers` 没装却被 `except` 静默吞掉，接口照常返回、置信度照常给出，
+但实际从未精排过。现在把后端显式化（`RERANK_BACKEND`）：
+
+| 取值 | 行为 |
+| --- | --- |
+| `auto`（默认） | 装了 cross-encoder 就用 bge-reranker，否则退到本地词法打分，并打 `rerank_backend_fallback` 日志 |
+| `cross_encoder` | 强制真精排；缺依赖直接报错，生产推荐 |
+| `lexical` | 纯本地词法打分（中文 2-gram 覆盖度），零依赖 |
+| `off` | 不精排，保持 RRF 顺序（做 A/B 对照用） |
+
+实际生效的后端会写入 `rerank_calls_total{backend,status}` 指标，监控上一眼能看出跑的是哪一种。
+要真精排：`pip install -r backend/requirements-ml.txt`，Docker 构建加 `--build-arg INSTALL_ML=1`。
 
 ## 目录结构
 
@@ -21,16 +54,18 @@ multi-rag/
 │   │   ├── main.py          # 应用入口、启动建表与种子数据、/health
 │   │   ├── config.py        # 配置（读 .env）
 │   │   ├── models.py        # ORM 模型
-│   │   ├── parser.py        # 文档解析抽象层（light / docling / mineru 可切换）
+│   │   ├── parser.py        # 文档解析抽象层（light / docling / mineru 可切换）+ 表格结构还原
+│   │   ├── ocr.py           # 图片 / 扫描件 PDF 的 OCR 封装（tesseract）
+│   │   ├── attachments.py   # 对话附件：随问题上传、当轮解析、可选入库
+│   │   ├── storage.py       # 上传文件名净化（上传与附件共用）
 │   │   ├── embedding.py     # 向量化
 │   │   ├── vectorstore.py   # Qdrant + Elasticsearch 封装
 │   │   ├── retrieval.py     # 混合检索
-│   │   ├── reranker.py      # Cross-encoder 精排（懒加载）
+│   │   ├── reranker.py      # 精排：cross-encoder + 本地词法兜底（后端可显式选择）
 │   │   ├── query_rewrite.py # 查询改写
-│   │   ├── graph.py         # 知识图谱三元组抽取与检索
 │   │   ├── llm.py           # LLM 调用与 Prompt 模板
 │   │   ├── tasks.py         # Celery 异步解析任务
-│   │   └── api/             # 路由：auth / documents / qa / conversations / admin / graph
+│   │   └── api/             # 路由：auth / documents / qa / conversations / admin
 │   ├── tests/               # pytest 冒烟测试
 │   ├── eval.py              # RAG 效果评测脚本
 │   ├── requirements.txt
@@ -80,9 +115,61 @@ docker compose up -d --build
 未设置的账号不会被创建，设置后每次重启 backend 都会把该账号口令重置为该值
 （改口令 = 改 `.env` + `docker compose restart backend`）。
 
+多模态体验：在输入框点 **📎 添加附件**，上传工艺截图 / Excel / CSV / 扫描件 PDF 再提问，
+例如上传一张写着"6061 铝合金 主轴 6000rpm 进给 1200mm/min"的截图后问「6061 的进给量是多少」，
+引用会以 `[1] 📎 附件 xxx` 标注并按表格列还原作答；勾选"同时存入知识库"可长期复用。
+
 口令以 PBKDF2-HMAC-SHA256（随机盐，600k 次迭代）散列存储，实现见
 `backend/app/security.py`。旧版本遗留的无盐 SHA-256 哈希仍可登录，并会在登录成功后
 自动升级为新格式。
+
+## 本地开发（不用 Docker 跑后端）
+
+容器里跑全栈最省事，但改一行代码就要重建镜像太慢。日常开发建议**只把基础设施放容器**，后端与前端直接在宿主机跑。
+
+```bash
+# 1) 只用 Docker 起中间件（注意 dev compose 的端口映射不是默认值）
+docker compose up -d postgres redis qdrant elasticsearch
+# postgres 5432 / redis 6380 / qdrant 6333 / elasticsearch 9201
+```
+
+```powershell
+# 2) 后端依赖（venv 方式；不装 docling 时把解析后端切到 light）
+cd backend
+python -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt
+```
+
+宿主机直跑必须把容器内服务名换成 localhost，否则会连到 DNS 解析不出的 `postgres`/`redis`：
+
+```powershell
+$env:DATABASE_URL = "postgresql+psycopg://multirag:<POSTGRES_PASSWORD>@localhost:5432/multirag"
+$env:REDIS_URL    = "redis://localhost:6380/0"
+$env:QDRANT_URL   = "http://localhost:6333"
+$env:ES_URL       = "http://localhost:9201"
+$env:EMBED_BASE_URL = "http://localhost:11434/v1"   # Ollama 等本机 embedding 服务
+$env:UPLOAD_DIR   = "<项目根>\data\uploads"
+$env:PARSER_BACKEND = "light"                        # venv 未装 docling 时必须
+```
+
+```powershell
+# 3) 后端 + worker（Windows 上 Celery 只能用 solo pool，prefork 不支持）
+.\.venv\Scripts\python.exe -m uvicorn app.main:app --host 127.0.0.1 --port 8010
+.\.venv\Scripts\python.exe -m celery -A app.celery_app worker --pool=solo --loglevel=info
+```
+
+```powershell
+# 4) 前端：代理目标用环境变量覆盖（默认仍是 compose 里的 http://backend:8000）
+cd frontend
+$env:VITE_API_TARGET = "http://127.0.0.1:8010"
+npm run dev
+```
+
+常见坑：
+
+- **端口占用**：8000/5173 经常被其它项目占着，vite 会自动顺延到 5174，后端建议显式指定 8010 并让 `VITE_API_TARGET` 指向它。
+- **OCR 不可用**：宿主机没装 tesseract 时图片/扫描件解析会返回明确的安装提示，容器镜像里已内置。
+- **精排**：venv 没装 `requirements-ml.txt` 时 `RERANK_BACKEND=auto` 会退到本地词法打分，日志与 `rerank_calls_total` 指标会标注实际后端。
 
 ## 权限模型（RBAC）
 
@@ -101,7 +188,6 @@ docker compose up -d --build
 | `qa:ask` | 提问 | ✓ | ✓ | ✓ |
 | `qa:feedback` | 点赞 / 点踩 | ✓ | ✓ | ✓ |
 | `qa:history` | 自己的问答历史 | ✓ | ✓ | ✓ |
-| `graph:read` | 知识图谱 | ✓ | ✓ | ✓ |
 | `audit:read` | 管理后台（审计 / 健康度） | ✓ | | |
 
 数据范围规则：
@@ -319,7 +405,7 @@ docker compose --env-file .env.production -f docker-compose.prod.yml restart fro
 
 ## 测试
 
-测试不依赖数据库与中间件（审计写入在 `tests/conftest.py` 里重定向到内存），当前 **194 项**：
+测试不依赖数据库与中间件（审计写入在 `tests/conftest.py` 里重定向到内存），当前 **236 项**：
 
 ```bash
 cd backend
@@ -349,4 +435,6 @@ pytest -q
 ## 已知待优化
 
 - `backend/app/main.py` 的 `_ensure_columns_and_seed()` 在启动时用 `ALTER TABLE` 补列，应迁移到 Alembic。
-- 前端缺少 ESLint 与单元测试。
+- 前端已有 ESLint 与 vitest，但覆盖率仍低（只有登录页与权限工具），问答/附件交互缺少组件测试。
+- OCR 只做文字识别，不做版面分析与公式识别；复杂版式文档请把 `PARSER_BACKEND` 切到 `docling` / `mineru`。
+- 附件解析是同步的（限 3 个 / 单个 10MB）；再大的文件应走"上传知识库"的异步链路。

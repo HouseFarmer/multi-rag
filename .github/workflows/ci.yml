@@ -16,6 +16,7 @@ jobs:
           python-version: "3.11"
       # 只装导入链所需的依赖。docling 会带入 torch（数 GB），
       # 冒烟测试不需要解析后端，故不装完整 requirements.txt。
+      # 但解析器的"轻量后端"依赖要装：多模态解析（表格/OCR 路由）的单测直接调 parser.py。
       - name: 安装依赖
         working-directory: backend
         run: |
@@ -34,6 +35,14 @@ jobs:
             openai==1.57.4 \
             httpx==0.28.1 \
             prometheus-client==0.21.1 \
+            pypdf==5.1.0 \
+            pdfplumber==0.11.4 \
+            python-docx==1.2.0 \
+            openpyxl==3.1.5 \
+            python-pptx==1.0.2 \
+            pymupdf==1.24.14 \
+            pillow==11.0.0 \
+            pytesseract==0.3.13 \
             -r requirements-dev.txt
       - name: 运行 pytest
         working-directory: backend
